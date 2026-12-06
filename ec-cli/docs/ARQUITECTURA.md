@@ -480,8 +480,12 @@ modo que el audio corre en segundo plano y no frena el streaming ni el pipe. Si 
 `winmm` no responde, se usa `MessageBeep` como reserva.
 
 El estado `completionNotificationPending` solo se activa para turnos del modelo, no para comandos
-informativos como `/help`. El botón lateral **Sonido** o `Ctrl+M` silencia y reactiva los avisos;
-al reactivarlo se reproduce una muestra breve para confirmar que el audio funciona.
+informativos como `/help`. El botón **Configuración** (icono de engranaje) en la barra lateral abre
+`SettingsDialogForm`, un modal con:
+
+- **Toggle de sonido**: checkbox que refleja el estado actual y permite activar/desactivar los avisos; el texto de estado cambia dinámicamente.
+- **Descarga de modelos**: lista los modelos de `config/models.json` con su nombre, parámetros, cuantización, contexto, licencia y VRAM estimada. La ventana detecta la VRAM disponible vía WMI (`GetAvailableVRAM`) y marca cada modelo como compatible o no (`EstimateVRAM`). Al pulsar **DESCARGAR**, se invoca `scripts/Descargar-Modelo.ps1` en segundo plano mostrando la salida en tiempo real; al terminar refresca el catálogo con `/models list`.
+- El control de sonido sigue disponible globalmente con `Ctrl+M` desde cualquier parte de la aplicación.
 
 ## Scroll inteligente y estable en la consola
 

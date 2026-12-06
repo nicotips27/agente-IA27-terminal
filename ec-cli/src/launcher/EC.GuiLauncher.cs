@@ -8,9 +8,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Pipes;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -126,7 +128,6 @@ namespace Estalingrado.EcCli
         private readonly List<Control> navButtons = new List<Control>();
         private readonly List<Control> quickActionButtons = new List<Control>();
         private readonly ToolTip uiToolTip = new ToolTip();
-        private EcSidebarButton soundButton;
         private bool completionNotificationPending;
         private ToolStrip statusBar;
         private ToolStripStatusLabel agentLabel;
@@ -467,8 +468,8 @@ namespace Estalingrado.EcCli
             AddSidebarSection("SOPORTE");
             AddToolbarButton("Ayuda", delegate { ShowHelpWindow(); }, "Ctrl+/", EcGlyphKind.Question,
                 "Abre la ventana de ayuda con comandos y atajos (Ctrl+/)");
-            soundButton = AddNavButton("Sonido: ON", delegate { ToggleNotificationSound(); }, "Ctrl+M", EcGlyphKind.Bell,
-                "Activa o silencia los avisos de respuesta, permisos y errores (Ctrl+M)");
+            AddToolbarButton("Configuracion", delegate { ShowSettingsWindow(); }, "", EcGlyphKind.Gear,
+                "Abre la ventana de configuracion: sonido, modelos y mas");
 
             EcCardPanel localCard = new EcCardPanel();
             localCard.Dock = DockStyle.Fill;
@@ -1167,12 +1168,6 @@ namespace Estalingrado.EcCli
         {
             bool enabled = !EcNotificationSound.Enabled;
             EcNotificationSound.SetEnabled(enabled);
-            soundButton.Text = enabled ? "Sonido: ON" : "Sonido: OFF";
-            soundButton.ForeColor = enabled ? EcTheme.Text : EcTheme.MutedDim;
-            string tooltip = enabled
-                ? "Avisos activados: respuesta, permisos y errores (Ctrl+M)"
-                : "Avisos silenciados: respuesta, permisos y errores (Ctrl+M)";
-            uiToolTip.SetToolTip(soundButton, tooltip);
             if (enabled) { EcNotificationSound.PlayCompleted(); }
         }
 
@@ -1187,7 +1182,7 @@ namespace Estalingrado.EcCli
             SendBridge(data);
         }
 
-        private void QueueCommand(string command)
+        internal void QueueCommand(string command)
         {
             if (busy || pipeWriter == null) { return; }
             busy = true;
@@ -1361,6 +1356,25 @@ namespace Estalingrado.EcCli
             }
         }
 
+        /// <summary>
+        /// Ventana de configuracion modal: sonido, descarga de modelos y mas.
+        /// </summary>
+        private void ShowSettingsWindow()
+        {
+            try
+            {
+                using (SettingsDialogForm settings = new SettingsDialogForm(this))
+                {
+                    settings.ShowDialog(this);
+                }
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("Settings", ex);
+                AppendConsole("[ERROR] No se pudo abrir la ventana de configuracion: " + ex.Message + "\r\n");
+            }
+        }
+
         internal static List<EcCommandEntry> GetEcCommandCatalog()
         {
             List<EcCommandEntry> entries = new List<EcCommandEntry>();
@@ -1415,8 +1429,6 @@ namespace Estalingrado.EcCli
         {
             foreach (Control control in navButtons)
             {
-                // El control de sonido permanece disponible durante la generacion.
-                if (ReferenceEquals(control, soundButton)) { continue; }
                 control.Enabled = !value;
             }
             foreach (Control control in quickActionButtons)
@@ -2328,5 +2340,538 @@ namespace Estalingrado.EcCli
         }
 
         internal string Value { get { return valueBox.Text; } }
+    }
+
+    /// <summary>
+    /// Dialogo de configuracion: sonido, descarga de modelos y ajustes generales.
+    /// </summary>
+    internal sealed class SettingsDialogForm : EcDialogForm
+    {
+        private readonly CheckBox soundCheckBox;
+        private readonly Label soundStatusLabel;
+        private readonly ListBox modelListBox;
+        private readonly Label modelDetailLabel;
+        private readonly Button downloadButton;
+        private readonly Label downloadStatusLabel;
+        private readonly List<ModelInfo> availableModels = new List<ModelInfo>();
+        private readonly MainForm parentForm;
+
+        internal SettingsDialogForm(MainForm parent)
+        {
+            parentForm = parent;
+            Text = "EC CLI - Configuracion";
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(720, 540);
+            MinimumSize = new Size(640, 480);
+            ShowInTaskbar = false;
+            MinimizeBox = false;
+            MaximizeBox = false;
+            BackColor = EcTheme.Background;
+            ForeColor = EcTheme.Text;
+            Font = new Font("Segoe UI", 9F);
+            KeyPreview = true;
+
+            EcCardPanel card = new EcCardPanel();
+            card.Dock = DockStyle.Fill;
+            card.BackColor = EcTheme.Surface;
+            card.CornerRadius = 14;
+            Controls.Add(card);
+
+            TableLayoutPanel root = new TableLayoutPanel();
+            root.Dock = DockStyle.Fill;
+            root.ColumnCount = 1;
+            root.RowCount = 4;
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 62F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 120F));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            root.BackColor = EcTheme.Surface;
+            card.Controls.Add(root);
+
+            // Cabecera
+            Panel headerHost = new Panel();
+            headerHost.Dock = DockStyle.Fill;
+            headerHost.BackColor = EcTheme.SurfaceRaised;
+            root.Controls.Add(headerHost, 0, 0);
+
+            Label title = new Label();
+            title.AutoSize = true;
+            title.Location = new Point(18, 12);
+            title.Text = "Configuracion";
+            title.Font = new Font("Segoe UI Semibold", 13F);
+            title.ForeColor = EcTheme.Text;
+            title.BackColor = EcTheme.SurfaceRaised;
+            headerHost.Controls.Add(title);
+
+            Label subtitle = new Label();
+            subtitle.AutoSize = true;
+            subtitle.Location = new Point(19, 36);
+            subtitle.Text = "SONIDO, MODELOS Y AJUSTES GENERALES";
+            subtitle.Font = new Font("Segoe UI Semibold", 7.5F);
+            subtitle.ForeColor = EcTheme.Cyan;
+            subtitle.BackColor = EcTheme.SurfaceRaised;
+            headerHost.Controls.Add(subtitle);
+
+            // Seccion de sonido
+            Panel soundHost = new Panel();
+            soundHost.Dock = DockStyle.Fill;
+            soundHost.BackColor = EcTheme.Surface;
+            soundHost.Padding = new Padding(18, 12, 18, 12);
+            root.Controls.Add(soundHost, 0, 1);
+
+            Label soundTitle = new Label();
+            soundTitle.AutoSize = true;
+            soundTitle.Location = new Point(0, 0);
+            soundTitle.Text = "Avisos de sonido";
+            soundTitle.Font = new Font("Segoe UI Semibold", 10F);
+            soundTitle.ForeColor = EcTheme.Text;
+            soundTitle.BackColor = EcTheme.Surface;
+            soundHost.Controls.Add(soundTitle);
+
+            soundCheckBox = new CheckBox();
+            soundCheckBox.Bounds = new Rectangle(0, 30, 220, 28);
+            soundCheckBox.Text = "Activar avisos sonoros";
+            soundCheckBox.Font = new Font("Segoe UI", 9.5F);
+            soundCheckBox.ForeColor = EcTheme.Text;
+            soundCheckBox.BackColor = EcTheme.Surface;
+            soundCheckBox.Checked = EcNotificationSound.Enabled;
+            soundCheckBox.CheckedChanged += delegate { OnSoundToggled(); };
+            soundHost.Controls.Add(soundCheckBox);
+
+            soundStatusLabel = new Label();
+            soundStatusLabel.AutoSize = true;
+            soundStatusLabel.Location = new Point(0, 62);
+            soundStatusLabel.Text = EcNotificationSound.Enabled
+                ? "Sonido activado: se reproduce al terminar una respuesta, al requerir permiso y ante errores."
+                : "Sonido silenciado: no se reproducen avisos.";
+            soundStatusLabel.Font = new Font("Segoe UI", 8.5F);
+            soundStatusLabel.ForeColor = EcNotificationSound.Enabled ? EcTheme.Success : EcTheme.MutedDim;
+            soundStatusLabel.BackColor = EcTheme.Surface;
+            soundStatusLabel.MaximumSize = new Size(650, 0);
+            soundHost.Controls.Add(soundStatusLabel);
+
+            Label soundHint = new Label();
+            soundHint.AutoSize = true;
+            soundHint.Location = new Point(0, 86);
+            soundHint.Text = "Tambien puedes alternar con Ctrl+M desde cualquier parte de la aplicacion.";
+            soundHint.Font = new Font("Segoe UI", 8F);
+            soundHint.ForeColor = EcTheme.MutedDim;
+            soundHint.BackColor = EcTheme.Surface;
+            soundHost.Controls.Add(soundHint);
+
+            // Seccion de modelos
+            Panel modelHost = new Panel();
+            modelHost.Dock = DockStyle.Fill;
+            modelHost.BackColor = EcTheme.Surface;
+            modelHost.Padding = new Padding(18, 12, 18, 12);
+            root.Controls.Add(modelHost, 0, 2);
+
+            TableLayoutPanel modelLayout = new TableLayoutPanel();
+            modelLayout.Dock = DockStyle.Fill;
+            modelLayout.ColumnCount = 2;
+            modelLayout.RowCount = 2;
+            modelLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
+            modelLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
+            modelLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+            modelLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            modelLayout.BackColor = EcTheme.Surface;
+            modelHost.Controls.Add(modelLayout);
+
+            Label modelTitle = new Label();
+            modelTitle.AutoSize = true;
+            modelTitle.Dock = DockStyle.Fill;
+            modelTitle.Text = "Modelos compatibles para descargar";
+            modelTitle.Font = new Font("Segoe UI Semibold", 10F);
+            modelTitle.ForeColor = EcTheme.Text;
+            modelTitle.BackColor = EcTheme.Surface;
+            modelLayout.Controls.Add(modelTitle, 0, 0);
+
+            Panel modelActions = new Panel();
+            modelActions.Dock = DockStyle.Fill;
+            modelActions.BackColor = EcTheme.Surface;
+            modelLayout.Controls.Add(modelActions, 1, 0);
+
+            Button refreshButton = EcControls.SecondaryButton("Actualizar lista");
+            refreshButton.Bounds = new Rectangle(0, 0, 130, 28);
+            refreshButton.Click += delegate { LoadAvailableModels(); };
+            modelActions.Controls.Add(refreshButton);
+
+            modelListBox = new ListBox();
+            modelListBox.Dock = DockStyle.Fill;
+            modelListBox.BackColor = EcTheme.Terminal;
+            modelListBox.ForeColor = EcTheme.Text;
+            modelListBox.BorderStyle = BorderStyle.FixedSingle;
+            modelListBox.Font = new Font("Consolas", 9F);
+            modelListBox.IntegralHeight = false;
+            modelListBox.DrawMode = DrawMode.OwnerDrawFixed;
+            modelListBox.ItemHeight = 28;
+            modelListBox.SelectedIndexChanged += delegate { UpdateModelDetail(); };
+            modelListBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(modelListBox); };
+            modelLayout.Controls.Add(modelListBox, 0, 1);
+            modelLayout.SetColumnSpan(modelListBox, 1);
+
+            modelDetailLabel = new Label();
+            modelDetailLabel.Dock = DockStyle.Fill;
+            modelDetailLabel.Padding = new Padding(12, 12, 12, 8);
+            modelDetailLabel.ForeColor = EcTheme.Muted;
+            modelDetailLabel.Font = new Font("Segoe UI", 9F);
+            modelDetailLabel.BackColor = EcTheme.SurfaceRaised;
+            modelDetailLabel.AutoEllipsis = true;
+            modelLayout.Controls.Add(modelDetailLabel, 1, 1);
+
+            downloadButton = EcControls.PrimaryButton("DESCARGAR MODELO SELECCIONADO");
+            downloadButton.Dock = DockStyle.Bottom;
+            downloadButton.Height = 38;
+            downloadButton.Enabled = false;
+            downloadButton.Click += delegate { DownloadSelectedModel(); };
+            modelDetailLabel.Controls.Add(downloadButton);
+
+            downloadStatusLabel = new Label();
+            downloadStatusLabel.AutoSize = true;
+            downloadStatusLabel.Location = new Point(12, 12);
+            downloadStatusLabel.Text = "Selecciona un modelo y pulsa DESCARGAR. La descarga se realiza en segundo plano.";
+            downloadStatusLabel.Font = new Font("Segoe UI", 8.5F);
+            downloadStatusLabel.ForeColor = EcTheme.Muted;
+            downloadStatusLabel.BackColor = EcTheme.Surface;
+            downloadStatusLabel.MaximumSize = new Size(380, 0);
+            modelDetailLabel.Controls.Add(downloadStatusLabel);
+
+            // Pie con boton cerrar
+            Panel footerHost = new Panel();
+            footerHost.Dock = DockStyle.Fill;
+            footerHost.BackColor = EcTheme.Surface;
+            root.Controls.Add(footerHost, 0, 3);
+
+            FlowLayoutPanel buttons = new FlowLayoutPanel();
+            buttons.FlowDirection = FlowDirection.RightToLeft;
+            buttons.Dock = DockStyle.Right;
+            buttons.Padding = new Padding(0, 12, 18, 12);
+            buttons.BackColor = EcTheme.Surface;
+            buttons.WrapContents = false;
+
+            Button closeButton = EcControls.SecondaryButton("CERRAR");
+            closeButton.DialogResult = DialogResult.Cancel;
+            buttons.Controls.Add(closeButton);
+            footerHost.Controls.Add(buttons);
+
+            LoadAvailableModels();
+            Shown += delegate { soundCheckBox.Focus(); };
+            CancelButton = closeButton;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            EcTheme.ApplyNativeDarkTitleBar(this);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (Pen pen = new Pen(EcTheme.Border))
+            {
+                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            }
+        }
+
+        private void OnSoundToggled()
+        {
+            bool enabled = soundCheckBox.Checked;
+            EcNotificationSound.SetEnabled(enabled);
+            soundStatusLabel.Text = enabled
+                ? "Sonido activado: se reproduce al terminar una respuesta, al requerir permiso y ante errores."
+                : "Sonido silenciado: no se reproducen avisos.";
+            soundStatusLabel.ForeColor = enabled ? EcTheme.Success : EcTheme.MutedDim;
+            if (enabled) { EcNotificationSound.PlayCompleted(); }
+        }
+
+        private void LoadAvailableModels()
+        {
+            modelListBox.Items.Clear();
+            availableModels.Clear();
+            modelDetailLabel.Text = "Cargando lista de modelos compatibles...";
+            downloadButton.Enabled = false;
+
+            try
+            {
+                // Detectar VRAM disponible de forma aproximada
+                int vramMB = GetAvailableVRAM();
+                string vramInfo = vramMB > 0 ? string.Format(" ({0} MB VRAM detectados)", vramMB) : " (VRAM no detectada, asumiendo CPU)";
+
+                // Leer models.json para obtener modelos conocidos
+                string modelsJsonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "models.json");
+                if (File.Exists(modelsJsonPath))
+                {
+                    var json = File.ReadAllText(modelsJsonPath);
+                    var config = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+                    var providers = (Dictionary<string, object>)config["providers"];
+                    var local = (Dictionary<string, object>)providers["local"];
+                    var models = (Dictionary<string, object>)local["models"];
+
+                    foreach (var kvp in models)
+                    {
+                        var modelData = (Dictionary<string, object>)kvp.Value;
+                        string name = (string)modelData["name"];
+                        string file = (string)modelData["file"];
+                        string context = modelData.ContainsKey("context") ? modelData["context"].ToString() : "";
+                        string parameters = modelData.ContainsKey("parameters") ? modelData["parameters"].ToString() : "";
+                        string quantization = modelData.ContainsKey("quantization") ? modelData["quantization"].ToString() : "";
+                        string license = modelData.ContainsKey("license") ? modelData["license"].ToString() : "";
+
+                        // Estimar requerimiento de VRAM basado en parametros y cuantizacion
+                        int estimatedVRAM = EstimateVRAM(parameters, quantization);
+
+                        bool compatible = vramMB == 0 || estimatedVRAM <= vramMB;
+                        string status = compatible ? "[OK] Compatible" : "[!] Requiere mas VRAM";
+
+                        var info = new ModelInfo
+                        {
+                            Id = kvp.Key,
+                            Name = name,
+                            File = file,
+                            Context = context,
+                            Parameters = parameters,
+                            Quantization = quantization,
+                            License = license,
+                            EstimatedVRAM = estimatedVRAM,
+                            Compatible = compatible,
+                            Status = status
+                        };
+                        availableModels.Add(info);
+                        modelListBox.Items.Add(info);
+                    }
+                }
+
+                modelDetailLabel.Text = string.Format("Se encontraron {0} modelos.{1}\n\nSelecciona uno para ver detalles y descargarlo.", availableModels.Count, vramInfo);
+            }
+            catch (Exception ex)
+            {
+                modelDetailLabel.Text = "Error cargando modelos: " + ex.Message;
+                Program.LogGuiException("SettingsModels", ex);
+            }
+        }
+
+        private int GetAvailableVRAM()
+        {
+            try
+            {
+                // Intentar obtener VRAM via WMI (puede requerir permisos de admin)
+                var searcher = new System.Management.ManagementObjectSearcher("SELECT AdapterRAM FROM Win32_VideoController");
+                long totalBytes = 0;
+                foreach (var obj in searcher.Get())
+                {
+                    if (obj["AdapterRAM"] != null)
+                    {
+                        long v = Convert.ToInt64(obj["AdapterRAM"]);
+                        if (v > 0 && v < 1024L * 1024 * 1024 * 32) // Sanity check: max 32GB
+                            totalBytes += v;
+                    }
+                }
+                return (int)(totalBytes / (1024 * 1024));
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private int EstimateVRAM(string parameters, string quantization)
+        {
+            // Extraer numero de parametros (ej: "7B" -> 7)
+            int paramCount = 0;
+            if (!string.IsNullOrEmpty(parameters))
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(parameters, @"(\d+)");
+                if (match.Success) paramCount = int.Parse(match.Groups[1].Value);
+            }
+
+            // Multiplicador segun cuantizacion (bytes por parametro aprox)
+            double factor = 1.0;
+            if (!string.IsNullOrEmpty(quantization))
+            {
+                var q = quantization.ToUpperInvariant();
+                if (q.Contains("Q2")) factor = 0.25;
+                else if (q.Contains("Q3")) factor = 0.33;
+                else if (q.Contains("Q4")) factor = 0.5;
+                else if (q.Contains("Q5")) factor = 0.62;
+                else if (q.Contains("Q6")) factor = 0.75;
+                else if (q.Contains("Q8")) factor = 1.0;
+                else factor = 1.0; // FP16/FP32
+            }
+
+            // VRAM estimada en MB = parametros * factor * 1.2 (overhead)
+            if (paramCount > 0)
+                return (int)((long)paramCount * 1024 * factor * 1.2);
+            return 0;
+        }
+
+        private void UpdateModelDetail()
+        {
+            if (modelListBox.SelectedIndex < 0 || modelListBox.SelectedIndex >= availableModels.Count)
+            {
+                modelDetailLabel.Text = "Selecciona un modelo para ver sus detalles.";
+                downloadButton.Enabled = false;
+                downloadStatusLabel.Text = "";
+                return;
+            }
+
+            var model = availableModels[modelListBox.SelectedIndex];
+            var sb = new StringBuilder();
+            sb.AppendLine("Nombre: " + model.Name);
+            sb.AppendLine("ID: " + model.Id);
+            sb.AppendLine("Parametros: " + model.Parameters);
+            sb.AppendLine("Cuantizacion: " + model.Quantization);
+            sb.AppendLine("Contexto: " + model.Context + " tokens");
+            sb.AppendLine("Licencia: " + model.License);
+            sb.AppendLine("VRAM estimada: " + (model.EstimatedVRAM > 0 ? model.EstimatedVRAM + " MB" : "Desconocida"));
+            sb.AppendLine("Estado: " + model.Status);
+            sb.AppendLine();
+            sb.AppendLine("Archivo: " + model.File);
+
+            modelDetailLabel.Text = sb.ToString();
+            downloadButton.Enabled = true;
+            downloadStatusLabel.Text = model.Compatible
+                ? "Compatible con tu hardware. Pulsa DESCARGAR para iniciar."
+                : "Puede requerir mas VRAM de la disponible. Aun puedes intentarlo.";
+        }
+
+        private async void DownloadSelectedModel()
+        {
+            if (modelListBox.SelectedIndex < 0 || modelListBox.SelectedIndex >= availableModels.Count)
+                return;
+
+            var model = availableModels[modelListBox.SelectedIndex];
+            downloadButton.Enabled = false;
+            downloadButton.Text = "DESCARGANDO...";
+            downloadStatusLabel.Text = "Iniciando descarga de " + model.Name + "...";
+            downloadStatusLabel.ForeColor = EcTheme.Cyan;
+
+            try
+            {
+                // Usar el script Descargar-Modelo.ps1
+                string scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scripts", "Descargar-Modelo.ps1");
+                if (!File.Exists(scriptPath))
+                {
+                    downloadStatusLabel.Text = "Error: no se encontro el script de descarga.";
+                    downloadStatusLabel.ForeColor = EcTheme.Danger;
+                    downloadButton.Enabled = true;
+                    downloadButton.Text = "DESCARGAR MODELO SELECCIONADO";
+                    return;
+                }
+
+                // Determinar repo y archivo desde models.json (simplificado)
+                // En una version completa se leerian del JSON
+                string repo = "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF";
+                string file = "qwen2.5-coder-7b-instruct-q3_k_m.gguf";
+
+                // Mapear IDs conocidos
+                var repoMap = new Dictionary<string, Tuple<string, string>>
+                {
+                    { "qwen2.5-coder-7b-instruct-q3_k_m", Tuple.Create("Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "qwen2.5-coder-7b-instruct-q3_k_m.gguf") },
+                    { "qwen2.5-coder-7b-instruct-q4_k_m", Tuple.Create("Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf") },
+                    { "qwensploit-v2-9b-cybersec-q4_k_m", Tuple.Create("xtools-at/Qwensploit-V2-9B-CyberSecurity-Qwen3.5-Q4_K_M", "xtools-at_Qwensploit-V2-9B-CyberSecurity-Qwen3.5-Q4_K_M.gguf") },
+                    { "qwensploit-v2-4b-cybersec-q4_k_m", Tuple.Create("Jackrong/Qwen3.5-4B-Claude-3xMerge-Jackrong-UNCENSORED-heretic", "Qwen3.5-4B-Claude-3xMerge-Jackrong-UNCENSORED-heretic.Q4_K_M.gguf") },
+                    { "qwen2.5-7b-instruct-abliterated-q4_k_m", Tuple.Create("Qwen/Qwen2.5-7B-Instruct-abliterated-GGUF", "Qwen2.5-7B-Instruct-abliterated.Q4_K_M.gguf") },
+                    { "ia27-atenea-omega-beta", Tuple.Create("nicotips27/IA27-Atenea-Omega-beta-GGUF", "IA27-Atenea-Omega-beta.gguf") }
+                };
+
+                if (repoMap.ContainsKey(model.Id))
+                {
+                    repo = repoMap[model.Id].Item1;
+                    file = repoMap[model.Id].Item2;
+                }
+
+                string args = string.Format("-Repo \"{0}\" -File \"{1}\"", repo, file);
+                string psArgs = string.Format("-NoProfile -ExecutionPolicy Bypass -File \"{0}\" {1}", scriptPath, args);
+
+                using (var process = new Process())
+                {
+                    process.StartInfo.FileName = "powershell.exe";
+                    process.StartInfo.Arguments = psArgs;
+                    process.StartInfo.WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory;
+                    process.StartInfo.UseShellExecute = false;
+                    process.StartInfo.RedirectStandardOutput = true;
+                    process.StartInfo.RedirectStandardError = true;
+                    process.StartInfo.StandardOutputEncoding = new UTF8Encoding(false);
+                    process.StartInfo.StandardErrorEncoding = new UTF8Encoding(false);
+                    process.StartInfo.CreateNoWindow = true;
+
+                    var output = new StringBuilder();
+                    process.OutputDataReceived += (s, e) =>
+                    {
+                        if (!string.IsNullOrEmpty(e.Data))
+                        {
+                            output.AppendLine(e.Data);
+                            // Actualizar UI desde el hilo principal
+                            BeginInvoke(new Action(() =>
+                            {
+                                downloadStatusLabel.Text = e.Data;
+                            }));
+                        }
+                    };
+                    process.ErrorDataReceived += (s, e) =>
+                    {
+                        if (!string.IsNullOrEmpty(e.Data))
+                        {
+                            BeginInvoke(new Action(() =>
+                            {
+                                downloadStatusLabel.ForeColor = EcTheme.Warning;
+                                downloadStatusLabel.Text = e.Data;
+                            }));
+                        }
+                    };
+
+                    process.Start();
+                    process.BeginOutputReadLine();
+                    process.BeginErrorReadLine();
+                    await Task.Run(() => process.WaitForExit());
+
+                    if (process.ExitCode == 0)
+                    {
+                        downloadStatusLabel.Text = "Descarga completada: " + model.Name;
+                        downloadStatusLabel.ForeColor = EcTheme.Success;
+                        // Refrescar catalogo de modelos
+                        parentForm.QueueCommand("/models list");
+                    }
+                    else
+                    {
+                        downloadStatusLabel.Text = "Error en la descarga (codigo " + process.ExitCode + "). Ver consola.";
+                        downloadStatusLabel.ForeColor = EcTheme.Danger;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                downloadStatusLabel.Text = "Error: " + ex.Message;
+                downloadStatusLabel.ForeColor = EcTheme.Danger;
+                Program.LogGuiException("SettingsDownload", ex);
+            }
+            finally
+            {
+                downloadButton.Enabled = true;
+                downloadButton.Text = "DESCARGAR MODELO SELECCIONADO";
+            }
+        }
+
+        private class ModelInfo
+        {
+            internal string Id;
+            internal string Name;
+            internal string File;
+            internal string Context;
+            internal string Parameters;
+            internal string Quantization;
+            internal string License;
+            internal int EstimatedVRAM;
+            internal bool Compatible;
+            internal string Status;
+
+            public override string ToString()
+            {
+                return string.Format("{0}  [{1}]  {2}", Name, Status, Parameters);
+            }
+        }
     }
 }

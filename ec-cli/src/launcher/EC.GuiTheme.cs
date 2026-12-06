@@ -72,7 +72,8 @@ namespace Estalingrado.EcCli
         Book,
         List,
         Question,
-        Bell
+        Bell,
+        Gear
     }
 
     internal static class EcGlyphs
@@ -178,6 +179,27 @@ namespace Estalingrado.EcCli
                             graphics.DrawLine(pen, bell.Left - 1, bell.Bottom - 2, bell.Right + 1, bell.Bottom - 2);
                             graphics.DrawLine(pen, center, bounds.Top, center, bounds.Top + 1);
                             graphics.DrawArc(pen, new Rectangle(center - 3, bell.Bottom - 2, 6, 5), 0, 180);
+                        }
+                        break;
+                    case EcGlyphKind.Gear:
+                        {
+                            int cx = bounds.Left + bounds.Width / 2;
+                            int cy = bounds.Top + bounds.Height / 2;
+                            int outer = Math.Min(bounds.Width, bounds.Height) / 2 - 2;
+                            int inner = outer / 2;
+                            int teeth = 8;
+                            Point[] points = new Point[teeth * 4];
+                            for (int i = 0; i < teeth; i++)
+                            {
+                                double angle = i * 2 * Math.PI / teeth;
+                                double angleMid = angle + Math.PI / teeth;
+                                points[i * 4] = new Point(cx + (int)(outer * Math.Cos(angle)), cy + (int)(outer * Math.Sin(angle)));
+                                points[i * 4 + 1] = new Point(cx + (int)(inner * Math.Cos(angleMid)), cy + (int)(inner * Math.Sin(angleMid)));
+                                points[i * 4 + 2] = new Point(cx + (int)(outer * Math.Cos(angle + 2 * Math.PI / teeth)), cy + (int)(outer * Math.Sin(angle + 2 * Math.PI / teeth)));
+                                points[i * 4 + 3] = new Point(cx + (int)(inner * Math.Cos(angleMid + 2 * Math.PI / teeth)), cy + (int)(inner * Math.Sin(angleMid + 2 * Math.PI / teeth)));
+                            }
+                            graphics.DrawPolygon(pen, points);
+                            graphics.DrawEllipse(pen, cx - inner / 2, cy - inner / 2, inner, inner);
                         }
                         break;
                 }
