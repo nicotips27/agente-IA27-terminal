@@ -625,6 +625,53 @@ $effectiveConfig.provider.model = 'models/ec-test-ui-model-00001-of-00002.gguf'
 $effectiveOptions = @(Get-ECModelOptions -Config $effectiveConfig)
 Assert-True (@($effectiveOptions | Where-Object { $_.Value.Id -eq 'local/ec-test-ui-model' -and $_.Marker -eq '*' }).Count -eq 1) 'El selector marca correctamente el modelo activo'
 
+# --- Proveedores API: catalogo mixto, resolucion y cambio sin proceso -------
+$apiConfig = Get-ECConfig
+Assert-True (@(Get-ECApiProviders).Count -ge 1) 'Hay proveedores API configurados'
+$mixedCatalog = @(Get-ECModelCatalog -Config $apiConfig)
+Assert-True (@($mixedCatalog | Where-Object { $_.Kind -eq 'api' }).Count -ge 1) 'El catalogo incluye modelos por API'
+Assert-True (@($mixedCatalog | Where-Object { $_.Kind -eq 'local' }).Count -ge 1) 'El catalogo sigue incluyendo modelos locales'
+Assert-True (@($mixedCatalog | Where-Object { $_.Kind -eq 'api' -and $_.ApiKeyReady }).Count -ge 1) 'El estado de la clave de API se informa por modelo'
+$apiSelection = Resolve-ECModelSelection -Selection 'openrouter/qwen/qwen3-coder' -Config $apiConfig -Catalog $mixedCatalog
+Assert-True ($null -ne $apiSelection -and $apiSelection.Kind -eq 'api') 'Un modelo API se resuelve por provider/model'
+Assert-True ($null -ne (Resolve-ECApiModel -Selection 'groq/openai/gpt-oss-20b' -Config $apiConfig)) 'Resolve-ECApiModel acepta provider/model'
+Assert-True ($null -ne (Resolve-ECApiModel -Selection 'openai/gpt-oss-20b')) 'Resolve-ECApiModel acepta tambien el id corto'
+Assert-True ($null -eq (Resolve-ECApiModel -Selection 'no-existe/modelo')) 'Un modelo API inexistente devuelve null'
+Assert-True ($null -ne (Get-ECApiProvider -ProviderId 'openrouter' -Config $apiConfig)) 'Se resuelve un proveedor API por id'
+Assert-True ($null -eq (Get-ECApiProvider -ProviderId 'proveedor-inventado' -Config $apiConfig)) 'Un proveedor API inexistente devuelve null'
+$apiProviderEntry = Get-ECApiProvider -ProviderId 'openrouter' -Config $apiConfig
+Assert-True ($apiProviderEntry.BaseUrl -like 'https://*') 'Todo proveedor API usa baseUrl HTTPS'
+$apiModelsSource = Get-Content -LiteralPath (Join-Path $root 'src/EC.Provider.psm1') -Raw -Encoding UTF8
+Assert-Contains $apiModelsSource 'Invoke-ECApiChat' 'El modulo de proveedor sabe hablar con APIs compatibles OpenAI'
+Assert-Contains $apiModelsSource 'Set-ECApiModel' 'Se puede fijar el modelo API sin arrancar proceso local'
+Assert-Contains $apiModelsSource 'Authorization' 'La peticion API envia la clave por cabecera Authorization'
+$guiModelsSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiModels.cs') -Raw -Encoding UTF8
+Assert-Contains $guiModelsSource 'class ModelPickerForm' 'La GUI tiene selector rapido de modelo'
+Assert-Contains $guiSource 'ShowModelPicker' 'El composer permite cambiar de modelo sin salir del campo de mensaje'
+Assert-Contains $guiSource 'UpdateModelChip' 'El chip del composer muestra el modelo activo y su tipo'
+Assert-Contains $guiSource 'case Keys.K:' 'El atajo Ctrl+K abre el selector rapido de modelo'
+Assert-Contains $buildSource '$guiModelsSource' 'El build compila tambien el selector de modelos'
+
+# --- Proveedores API: nada inventado, todo declarado y coherente -----------
+$apiConfigRaw = Get-Content -LiteralPath (Join-Path $root 'config/ec.config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$apiProvidersDeclared = @($apiConfigRaw.apiProviders)
+Assert-True ($apiProvidersDeclared.Count -ge 1) 'Hay al menos un proveedor API declarado'
+$apiBadUrl = @($apiProvidersDeclared | Where-Object { -not ([string]$_.baseUrl) -match '^https://' })
+Assert-True ($apiBadUrl.Count -eq 0) 'Todo proveedor API usa una baseUrl HTTPS'
+$apiNoKey = @($apiProvidersDeclared | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.apiKeyEnv) })
+Assert-True ($apiNoKey.Count -eq 0) 'Todo proveedor API declara la variable de entorno de su clave'
+$apiNoModels = @($apiProvidersDeclared | Where-Object { @($_.models).Count -eq 0 })
+Assert-True ($apiNoModels.Count -eq 0) 'Todo proveedor API declara al menos un modelo'
+$apiModelNoCtx = @($apiProvidersDeclared | ForEach-Object { @($_.models) | Where-Object { -not $_.context } })
+Assert-True ($apiModelNoCtx.Count -eq 0) 'Todo modelo API declara su tamano de contexto'
+$providerSourceApi = Get-Content -LiteralPath (Join-Path $root 'src/EC.Provider.psm1') -Raw -Encoding UTF8
+Assert-True (-not $providerSourceApi.Contains('repoMap')) 'El proveedor API no mapea modelos a mano'
+Assert-Contains $providerSourceApi 'Invoke-ECApiChat' 'El proveedor API reutiliza el parseo SSE compatible OpenAI'
+$uiSourceApi = Get-Content -LiteralPath (Join-Path $root 'src/EC.UI.psm1') -Raw -Encoding UTF8
+Assert-True ($uiSourceApi.Contains("'api'")) 'El catalogo de la interfaz distingue modelos locales de modelos API'
+$bridgeSourceApi = Get-Content -LiteralPath (Join-Path $root 'src/EC.Bridge.psm1') -Raw -Encoding UTF8
+Assert-Contains $bridgeSourceApi 'providerKind' 'El estado publicado hacia la GUI informa el tipo de proveedor'
+
 [void](Add-ECRecentWorkspace -Path $workspace)
 $recent = @(Get-ECRecentWorkspaces)
 Assert-True ($recent.Count -ge 1 -and $recent[0].path -ieq $workspace) 'La interfaz recuerda las rutas recientes'

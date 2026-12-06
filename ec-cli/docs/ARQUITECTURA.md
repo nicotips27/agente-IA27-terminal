@@ -471,6 +471,38 @@ existe canal alfa), por lo que es válido desde Windows XP hasta Windows 11. No 
 del sistema: el prompt es geometría pura. `Build-Launcher.ps1` invoca `Save-ECIcon` antes de compilar
 y pasa el resultado a `csc.exe` con `/win32icon`.
 
+## Proveedores API
+
+La inferencia puede ser local o remota. `provider.mode` en `config/ec.config.json` decide cuál:
+`local` arranca `llama-server` y `api` habla por HTTP con un proveedor compatible OpenAI.
+
+`provider.mode`, `provider.api` (id del proveedor) y `provider.apiModel` (id del modelo) fijan el
+activo. Los proveedores se declaran en `apiProviders`, cada uno con:
+
+| Campo | Significado |
+|---|---|
+| `id` / `name` | Identificador y etiqueta visible. |
+| `baseUrl` | Base HTTPS del proveedor (se le agrega `/chat/completions`). |
+| `apiKeyEnv` | Variable de entorno con la clave. **Nunca** se guarda en el repo. |
+| `models[]` | Modelos ofrecidos: `id`, `name`, `context`, `tools`, `license`. |
+
+`Invoke-ECChat` ramifica según el modo: en `api` delega en `Invoke-ECApiChat`, que envía la clave en
+la cabecera `Authorization` y reutiliza el mismo parseo SSE del proveedor local. `Set-ECApiModel`
+cambia de modelo sin arrancar ningún proceso; `Set-ECLocalModel` vuelve a levantarlo.
+
+Los modelos API entran al mismo catálogo que los locales (`Kind = api`, sin ruta de archivo), así
+que `/models`, `/model`, `/use`, los selectores y el atajo `Ctrl+K` los tratan igual. Una entrada
+sin `repo`/`file` equivalente —es decir, sin `baseUrl` y `models` reales— no tiene sentido aquí: el
+catálogo se construye desde la configuración, no desde rutas inventadas.
+
+### Selector rápido desde el chat
+
+El composer muestra un chip con el modelo activo y su tipo (`[local]` o `[API]`). Pulsarlo —o `Ctrl+K`—
+abre `ModelPickerForm` (`EC.GuiModels.cs`): buscador, filtro «solo con clave lista», insignia
+`LOC`/`API` por fila, contexto o tamaño, y el estado de la clave de cada modelo API. Al elegir uno
+la GUI envía `/model <id>` al worker, que resuelve el catálogo mixto y cambia sin reescribir el
+contrato del bridge.
+
 ## Avisos de sonido
 
 `EC.GuiNotifications.cs` recupera los dos WAV originales de IA27 Terminal desde `notificacion/`:
@@ -537,6 +569,7 @@ cualquier control enfocado sin tocar la selección estándar:
 |---|---|---|
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` | Conversación / Workspace / Modelos / Agente. | Navegación principal. |
 | `Ctrl+L` | Limpia la consola. | No usa `Keys.C`, por lo que no interfiere con copiar. |
+| `Ctrl+K` | Abre el selector rápido de modelo (local o API). | También desde el chip junto al campo de mensaje. |
 | `Ctrl+M` | Activa o silencia los avisos de sonido. | Reproduce una muestra al reactivarlo. |
 | `Ctrl+P` | Abre la paleta de comandos. | Búsqueda instantánea y selección con teclado. |
 | `Ctrl+/` | Muestra la ayuda. | `Keys.Oem2` en teclado español. |

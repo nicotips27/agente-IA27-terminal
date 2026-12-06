@@ -275,15 +275,17 @@ function Show-ECModelList {
     param([object]$Config)
     $catalog = @(Get-ECModelCatalog -Config $Config)
     if ($catalog.Count -eq 0) {
-        Write-ECColor 'No hay modelos GGUF instalados en models/.' $Config.theme.warning
+        Write-ECColor 'No hay modelos GGUF en models/ ni proveedores API en config/apiProviders.' $Config.theme.warning
         return
     }
 
     $active = Get-ECActiveModel -Config $Config -Catalog $catalog
-    foreach ($model in @($catalog | Sort-Object ProviderName, Name, ModelId)) {
+    foreach ($model in @($catalog | Sort-Object Kind, ProviderName, Name, ModelId)) {
         $marker = if ($active -and $model.Id -ieq $active.Id) { '*' } else { ' ' }
-        Write-ECColor (" {0} {1}" -f $marker, $model.Id) $Config.theme.secondary
-        Write-ECColor ("    {0} | {1} | {2} ctx | {3}" -f $model.Name, $model.SizeLabel, $model.ContextLabel, $model.License) $Config.theme.muted
+        $kindLabel = if ($model.Kind -eq 'api') { 'API' } else { 'local' }
+        $detail = if ($model.Kind -eq 'api') { if ($model.ApiKeyReady) { 'clave OK' } else { 'falta ' + $model.ApiKeyEnv } } else { $model.SizeLabel }
+        Write-ECColor (" {0} {1,-42} [{2}]" -f $marker, $model.Id, $kindLabel) $Config.theme.secondary
+        Write-ECColor ("    {0} | {1} | {2} ctx | {3}" -f $model.Name, $detail, $model.ContextLabel, $model.License) $Config.theme.muted
     }
 }
 
@@ -326,7 +328,8 @@ function Invoke-ECModelSelection {
 
         Write-ECColor ('  [MODELO] CAMBIANDO: {0}' -f $model.Id) $Config.theme.muted
         $result = Set-ECActiveModel -Model $model -Config $Config
-        Write-ECColor ('  [MODELO] ACTIVO: {0} ({1})' -f $model.Id, $model.SizeLabel) $Config.theme.primary
+        $detail = if ($model.Kind -eq 'api') { 'API ' + $model.ProviderName } else { $model.SizeLabel }
+        Write-ECColor ('  [MODELO] ACTIVO: {0} ({1})' -f $model.Id, $detail) $Config.theme.primary
         Show-ECStatusPanel -Config $config
         return $true
     }
@@ -941,8 +944,16 @@ function Publish-ECGuiState {
         catch { $networkLabel = 'UNKNOWN' }
     }
     $providerStatus = Get-ECProviderStatus
+    $kind = if ($Context.Config.provider.mode -and [string]$Context.Config.provider.mode -ieq 'api') { 'api' } else { 'local' }
+    $apiReady = $true
+    if ($kind -eq 'api') {
+        $apiEntry = Get-ECApiProvider -Config $Context.Config
+        if ($apiEntry) { $apiReady = (Test-ECApiKeyAvailable -ApiKeyEnv $apiEntry.ApiKeyEnv -Config $Context.Config) }
+    }
+    Set-ECRuntime @{ ModelId = $modelId; ProviderKind = $kind }
     Write-ECGuiState -Agent $Context.Agent -Model $modelId -Workspace (Get-ECWorkspaceRoot) `
-        -Network $networkLabel -Web $(if ($webEnabled) { 'ON' } else { 'OFF' }) -ProviderPid ([int]$providerStatus.ProcessId)
+        -Network $networkLabel -Web $(if ($webEnabled) { 'ON' } else { 'OFF' }) `
+        -ProviderKind $kind -ApiKeyReady $apiReady -ProviderPid ([int]$providerStatus.ProcessId)
 }
 
 function Start-ECRepl {
@@ -989,23 +1000,48 @@ function Start-ECRepl {
 
     $sessionError = ''
     try {
-        Write-ECColor '[*] Iniciando modelo local...' $config.theme.muted
         $modelPath = $Model
+        $requestedApi = $null
         if ($Model) {
             $selected = Resolve-ECModelSelection -Selection $Model -Config $config
             if ($selected) {
-                $modelPath = [string]$selected.Path
-                $config.provider.model = $modelPath
-                if ([int]$selected.Context -gt 0) { $config.provider.ctx = [int]$selected.Context }
+                if ($selected.Kind -eq 'api') {
+                    $requestedApi = $selected
+                }
+                else {
+                    $modelPath = [string]$selected.Path
+                    $config.provider.model = $modelPath
+                    if ([int]$selected.Context -gt 0) { $config.provider.ctx = [int]$selected.Context }
+                }
             }
         }
-        $status = Start-ECProvider -Config $config -ModelPath $modelPath
-        $active = Get-ECActiveModel -Config $config
-        if ($active) {
-            Set-ECRuntime @{ ModelId = [string]$active.Id }
-            Add-ECRecentModel -Id ([string]$active.Id)
+
+        # Modo API: no hay proceso local, solo se fija el runtime.
+        if ($requestedApi -or ($config.provider.mode -and [string]$config.provider.mode -ieq 'api' -and -not $Model)) {
+            if ($requestedApi) {
+                [void](Set-ECApiModel -ModelId ([string]$requestedApi.Id) -Config $config)
+            }
+            else {
+                $apiId = [string]$config.provider.apiModel
+                $apiEntry = Get-ECApiProvider -Config $config
+                $label = if ($apiEntry) { $apiEntry.Name } else { [string]$config.provider.api }
+                Write-ECColor ("[*] Usando modelo por API: {0} ({1})" -f $apiId, $label) $config.theme.muted
+                if (-not (Test-ECApiKeyAvailable -ApiKeyEnv $apiEntry.ApiKeyEnv -Config $config)) {
+                    Write-ECColor ("[!] Falta la clave: define la variable de entorno " + $apiEntry.ApiKeyEnv) $config.theme.warning
+                }
+            }
+            Write-ECColor ("[*] Modelo listo: {0}" -f [string]$config.provider.apiModel) $config.theme.secondary
         }
-        Write-ECColor ("[*] Modelo listo: {0}" -f $(if ($active) { $active.Id } else { $status.Model })) $config.theme.secondary
+        else {
+            Write-ECColor '[*] Iniciando modelo local...' $config.theme.muted
+            $status = Start-ECProvider -Config $config -ModelPath $modelPath
+            $active = Get-ECActiveModel -Config $config
+            if ($active) {
+                Set-ECRuntime @{ ModelId = [string]$active.Id; ProviderKind = 'local' }
+                Add-ECRecentModel -Id ([string]$active.Id)
+            }
+            Write-ECColor ("[*] Modelo listo: {0}" -f $(if ($active) { $active.Id } else { $status.Model })) $config.theme.secondary
+        }
 
         $messages = New-Object System.Collections.ArrayList
         [void]$messages.Add((New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $agentName -Config $config)))

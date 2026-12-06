@@ -229,6 +229,10 @@ function Get-ECModelCatalog {
 
         $entries += [pscustomobject]@{
             Id          = $id
+            Kind        = 'local'
+            ApiKeyEnv   = ''
+            BaseUrl     = ''
+            ApiKeyReady = $true
             ProviderId  = $providerId
             ProviderName = $providerName
             ModelId     = $modelId
@@ -251,7 +255,46 @@ function Get-ECModelCatalog {
         }
     }
 
-    return @($entries | Sort-Object ProviderName, Name, ModelId)
+    # Modelos por API: mismos campos, Kind = api, sin ruta local.
+    foreach ($entry in @(Get-ECApiProviders -Config $Config)) {
+        foreach ($model in @($entry.Models)) {
+            $id = $entry.Id + '/' + $model.Id
+            $currentApi = ''
+            if ($Config.provider.mode -and [string]$Config.provider.mode -ieq 'api') {
+                $currentApi = [string]$Config.provider.apiModel
+            }
+            $contextLabel = if ($model.Context -ge 1000) { ('{0:N0}K' -f ($model.Context / 1000)) } else { [string]$model.Context }
+            $keyOk = Test-ECApiKeyAvailable -ApiKeyEnv $entry.ApiKeyEnv -Config $Config
+            $entries += [pscustomobject]@{
+                Id           = $id
+                ProviderId   = $entry.Id
+                ProviderName = $entry.Name
+                ModelId      = $model.Id
+                Name         = $model.Name
+                Path         = ''
+                FullPath     = ''
+                Kind         = 'api'
+                ApiKeyEnv    = $entry.ApiKeyEnv
+                BaseUrl      = $entry.BaseUrl
+                ApiKeyReady  = $keyOk
+                Size         = 0
+                SizeLabel    = 'API'
+                Context      = $model.Context
+                ContextLabel = $contextLabel
+                License      = $model.License
+                Quantization = ''
+                Parameters   = ''
+                Tools        = $model.Tools
+                Input        = @('text')
+                Output       = @('text')
+                Current      = ($currentApi -ieq $id)
+                Favorite     = (@($favoriteIds | Where-Object { [string]$_ -ieq $id }).Count -gt 0)
+                Recent       = (@($recentIds | Where-Object { [string]$_ -ieq $id }).Count -gt 0)
+            }
+        }
+    }
+
+    return @($entries | Sort-Object Kind, ProviderName, Name, ModelId)
 }
 
 function Get-ECActiveModel {
@@ -261,6 +304,16 @@ function Get-ECActiveModel {
     )
 
     if ($null -eq $Catalog) { $Catalog = @(Get-ECModelCatalog -Config $Config) }
+
+    # En modo API el activo se resuelve por provider/model, no por ruta de archivo.
+    if ($Config.provider.mode -and [string]$Config.provider.mode -ieq 'api') {
+        $apiId = [string]$Config.provider.apiModel
+        if (-not [string]::IsNullOrWhiteSpace($apiId)) {
+            $apiMatch = @($Catalog | Where-Object { $_.Kind -eq 'api' -and $_.Id -ieq $apiId })
+            if ($apiMatch.Count -gt 0) { return $apiMatch[0] }
+        }
+    }
+
     $current = Resolve-ECPath ([string]$Config.provider.model)
     $match = @($Catalog | Where-Object { $_.FullPath.Equals($current, [StringComparison]::OrdinalIgnoreCase) })
     if ($match.Count -gt 0) { return $match[0] }
@@ -311,10 +364,14 @@ function Get-ECModelOptions {
         param([object]$Model, [string]$Group)
         if (-not $Model) { return }
         $marker = if ($Model.Current) { '*' } elseif ($Model.Favorite) { '+' } else { ' ' }
+        $kind = if ($Model.Kind -eq 'api') { 'API' } else { 'local' }
+        $extra = if ($Model.Kind -eq 'api') {
+            if ($Model.ApiKeyReady) { 'clave OK' } else { 'falta ' + [string]$Model.ApiKeyEnv }
+        } else { [string]$Model.SizeLabel }
         [void]$options.Add([pscustomobject]@{
             Value      = $Model
             Label      = $Model.Name
-            Description = ('{0} | {1} | {2} ctx | {3}' -f $Model.Id, $Model.SizeLabel, $Model.ContextLabel, $Model.License)
+            Description = ('{0} | {1} | {2} | {3} ctx | {4}' -f $Model.Id, $kind, $extra, $Model.ContextLabel, $Model.License)
             Group      = $Group
             Marker     = $marker
             SearchText = ($Model.Name + ' ' + $Model.Id + ' ' + $Model.ProviderName + ' ' + $Model.License)
@@ -346,10 +403,31 @@ function Set-ECActiveModel {
     )
 
     if (-not $Model) { throw 'Modelo no encontrado.' }
+
+    # Un modelo API no arranca ningun proceso: solo cambia el runtime.
+    if ($Model.Kind -eq 'api') {
+        $resolved = Set-ECApiModel -ModelId ([string]$Model.Id) -Config $Config
+        return [pscustomobject]@{
+            Status = [pscustomobject]@{
+                Kind    = 'api'
+                Running = $true
+                Model   = $resolved.Id
+                Url     = $resolved.Provider.BaseUrl
+                Alias   = $resolved.Model.Id
+            }
+            Model  = $Model
+        }
+    }
+
+    $oldMode = 'local'
+    if ($Config.provider.mode) { $oldMode = [string]$Config.provider.mode }
+    $oldApi = [string]$Config.provider.apiModel
     $oldPath = [string]$Config.provider.model
     $oldContext = [int]$Config.provider.ctx
 
     try {
+        $Config.provider.mode = 'local'
+        $Config.provider.apiModel = ''
         $Config.provider.model = [string]$Model.Path
         if ([int]$Model.Context -gt 0) { $Config.provider.ctx = [int]$Model.Context }
         $status = Set-ECProviderModel -ModelPath ([string]$Model.Path) -Config $Config
@@ -358,14 +436,18 @@ function Set-ECActiveModel {
         $Config.provider.model = $oldPath
         $Config.provider.ctx = $oldContext
         try {
-            if ($oldPath) { Start-ECProvider -Config $Config -ModelPath $oldPath | Out-Null }
+            if ($oldMode -ieq 'api') {
+                $Config.provider.mode = 'api'
+                $Config.provider.apiModel = $oldApi
+            }
+            elseif ($oldPath) { Start-ECProvider -Config $Config -ModelPath $oldPath | Out-Null }
         }
         catch { }
         throw
     }
 
+    Set-ECRuntime @{ ModelId = [string]$Model.Id; ProviderKind = 'local' }
     Add-ECRecentModel -Id ([string]$Model.Id)
-    Set-ECRuntime @{ ModelId = [string]$Model.Id }
     Write-ECAudit -Action 'model.change' -Target ([string]$Model.Id) -Decision 'allow' -Details ([string]$Model.Path)
     return [pscustomobject]@{
         Status = $status

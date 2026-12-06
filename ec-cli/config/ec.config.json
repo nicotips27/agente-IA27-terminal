@@ -9,7 +9,7 @@
     "terminal": "IA27 TERMINAL"
   },
   "provider": {
-    "mode": "embedded",
+    "mode": "local",
     "exe": "bin/llama-server.exe",
     "host": "127.0.0.1",
     "port": 18080,
@@ -19,8 +19,77 @@
     "threads": 0,
     "alias": "EC-Local",
     "extraArgs": [],
-    "startupTimeoutSec": 180
+    "startupTimeoutSec": 180,
+    "api": "openrouter",
+    "apiModel": ""
   },
+  "apiProviders": [
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKeyEnv": "OPENROUTER_API_KEY",
+      "models": [
+        {
+          "id": "qwen/qwen3-coder",
+          "name": "Qwen3 Coder",
+          "context": 262144,
+          "tools": true,
+          "license": "revisar terminos en openrouter.ai"
+        },
+        {
+          "id": "qwen/qwen-2.5-coder-32b-instruct",
+          "name": "Qwen 2.5 Coder 32B",
+          "context": 32768,
+          "tools": true,
+          "license": "Apache-2.0"
+        },
+        {
+          "id": "deepseek/deepseek-chat-v3-0324",
+          "name": "DeepSeek Chat V3",
+          "context": 163840,
+          "tools": true,
+          "license": "revisar terminos en openrouter.ai"
+        },
+        {
+          "id": "meta-llama/llama-3.3-70b-instruct",
+          "name": "Llama 3.3 70B Instruct",
+          "context": 131072,
+          "tools": true,
+          "license": "Llama 3.3 Community License"
+        }
+      ]
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "baseUrl": "https://api.groq.com/openai/v1",
+      "apiKeyEnv": "GROQ_API_KEY",
+      "models": [
+        {
+          "id": "openai/gpt-oss-120b",
+          "name": "GPT OSS 120B (Groq)",
+          "context": 131072,
+          "tools": true,
+          "license": "Apache-2.0"
+        },
+        {
+          "id": "openai/gpt-oss-20b",
+          "name": "GPT OSS 20B (Groq)",
+          "context": 131072,
+          "tools": true,
+          "license": "Apache-2.0"
+        },
+        {
+          "id": "qwen/qwen3.8-27b",
+          "name": "Qwen3 27B (Groq)",
+          "context": 131072,
+          "tools": true,
+          "license": "revisar terminos en groq.com"
+        }
+      ]
+    }
+  ],
   "generation": {
     "temperature": 0.2,
     "topP": 0.9,
@@ -41,9 +110,21 @@
       "169.254.0.0/16"
     ],
     "allowedCommands": [
-      "git", "dotnet", "node", "npm", "npx", "python", "py",
-      "rg", "findstr", "nslookup", "ping", "tracert", "nmap",
-      "powershell", "pwsh"
+      "git",
+      "dotnet",
+      "node",
+      "npm",
+      "npx",
+      "python",
+      "py",
+      "rg",
+      "findstr",
+      "nslookup",
+      "ping",
+      "tracert",
+      "nmap",
+      "powershell",
+      "pwsh"
     ],
     "deniedCommandPatterns": [
       "(?i)(rm\\s+-rf|del\\s+/f|format\\s|shutdown|taskkill|Remove-Item\\s+-Recurse|Stop-Computer|Invoke-Expression|\\biex\\b|Set-ExecutionPolicy|reg\\s+delete)"
@@ -63,7 +144,9 @@
     "maxResults": 8,
     "allowHttp": false,
     "allowPrivateNetworks": false,
-    "allowedPorts": [443],
+    "allowedPorts": [
+      443
+    ],
     "userAgent": "EC-CLI/0.2 local-security-console",
     "statusUrl": "https://www.cloudflare.com/cdn-cgi/trace",
     "statusTimeoutSec": 5,
@@ -163,7 +246,9 @@
     "recentLimit": 10
   },
   "workspace": {
-    "roots": [".."],
+    "roots": [
+      ".."
+    ],
     "writeDenyPatterns": [
       "(^|[\\\\/])\\.git([\\\\/]|$)",
       "(^|[\\\\/])ec-cli[\\\\/]bin([\\\\/]|$)",

@@ -1,4 +1,4 @@
-# EC.Provider.psm1 - Ciclo de vida de llama-server y chat compatible OpenAI.
+# EC.Provider.psm1 - Ciclo de vida de llama-server, proveedores API y chat compatible OpenAI.
 # Codigo ASCII para compatibilidad con Windows PowerShell 5.1.
 
 $script:Provider = $null
@@ -114,17 +114,100 @@ function Set-ECProviderModel {
     return (Start-ECProvider -Config $Config -ModelPath $ModelPath)
 }
 
+function Get-ECApiProviders {
+    param([object]$Config = (Get-ECConfig))
+    $list = New-Object System.Collections.ArrayList
+    foreach ($entry in @($Config.apiProviders)) {
+        if (-not $entry -or [string]::IsNullOrWhiteSpace([string]$entry.id)) { continue }
+        $models = New-Object System.Collections.ArrayList
+        foreach ($model in @($entry.models)) {
+            if (-not $model -or [string]::IsNullOrWhiteSpace([string]$model.id)) { continue }
+            [void]$models.Add([pscustomobject]@{
+                Id        = [string]$model.id
+                Name      = if ($model.name) { [string]$model.name } else { [string]$model.id }
+                Context   = if ($model.context) { [int]$model.context } else { 8192 }
+                Tools     = if ($null -ne $model.tools) { [bool]$model.tools } else { $true }
+                License   = if ($model.license) { [string]$model.license } else { 'revisar terminos del proveedor' }
+            })
+        }
+        [void]$list.Add([pscustomobject]@{
+            Id        = [string]$entry.id
+            Name      = if ($entry.name) { [string]$entry.name } else { [string]$entry.id }
+            BaseUrl   = [string]$entry.baseUrl
+            ApiKeyEnv = [string]$entry.apiKeyEnv
+            Models    = @($models)
+        })
+    }
+    return @($list)
+}
+
+function Get-ECApiProvider {
+    param(
+        [string]$ProviderId = '',
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $id = $ProviderId
+    if ([string]::IsNullOrWhiteSpace($id)) { $id = [string]$Config.provider.api }
+    if ([string]::IsNullOrWhiteSpace($id)) { return $null }
+    $match = @(Get-ECApiProviders -Config $Config | Where-Object { $_.Id -ieq $id })
+    if ($match.Count -gt 0) { return $match[0] }
+    return $null
+}
+
+function Resolve-ECApiModel {
+    param(
+        [string]$Selection,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Selection)) { return $null }
+    $value = $Selection.Trim()
+    foreach ($provider in @(Get-ECApiProviders -Config $Config)) {
+        $prefix = $provider.Id + '/'
+        foreach ($model in @($provider.Models)) {
+            $full = $prefix + $model.Id
+            if ($full -ieq $value -or $model.Id -ieq $value) {
+                return [pscustomobject]@{
+                    Id         = $full
+                    Provider   = $provider
+                    Model      = $model
+                    Name       = $model.Name
+                    Context    = $model.Context
+                    Tools      = $model.Tools
+                    License    = $model.License
+                    ApiKeyEnv  = $provider.ApiKeyEnv
+                    BaseUrl    = $provider.BaseUrl
+                }
+            }
+        }
+    }
+    return $null
+}
+
+function Test-ECApiKeyAvailable {
+    param(
+        [string]$ApiKeyEnv = 'OPENROUTER_API_KEY',
+        [object]$Config = (Get-ECConfig)
+    )
+    if ([string]::IsNullOrWhiteSpace($ApiKeyEnv)) { return $false }
+    $value = [Environment]::GetEnvironmentVariable($ApiKeyEnv)
+    return (-not [string]::IsNullOrWhiteSpace($value))
+}
+
 function Get-ECProviderStatus {
-    if (-not $script:Provider) {
-        return [pscustomobject]@{ Running = $false; ProcessId = 0; Model = ''; Url = ''; Alias = '' }
+    if ($script:Provider -and $script:Provider.Process -and -not $script:Provider.Process.HasExited) {
+        return [pscustomobject]@{
+            Kind      = 'local'
+            Running   = $true
+            ProcessId = $script:Provider.ProcessId
+            Model     = $script:Provider.Model
+            Url       = $script:Provider.BaseUrl
+            Alias     = $script:Provider.Alias
+            ApiKeyEnv = ''
+        }
     }
-    return [pscustomobject]@{
-        Running = (-not $script:Provider.Process.HasExited)
-        ProcessId = $script:Provider.ProcessId
-        Model   = $script:Provider.Model
-        Url     = $script:Provider.BaseUrl
-        Alias   = $script:Provider.Alias
-    }
+    return [pscustomobject]@{ Running = $false; ProcessId = 0; Model = ''; Url = ''; Alias = '' }
 }
 
 function Invoke-ECChat {
@@ -133,6 +216,13 @@ function Invoke-ECChat {
         [object]$Config = (Get-ECConfig),
         [scriptblock]$OnToken
     )
+
+    # La inferencia puede ser local (llama-server) o remota (API compatible OpenAI).
+    $configProvider = $null
+    if ($Config -and $Config.PSObject.Properties['provider']) { $configProvider = $Config.provider }
+    $mode = 'local'
+    if ($configProvider -and $configProvider.mode) { $mode = [string]$configProvider.mode }
+    if ($mode -ieq 'api') { return (Invoke-ECApiChat -Messages $Messages -Config $Config -OnToken $OnToken) }
 
     $provider = $script:Provider
     if (-not $provider -or -not $provider.Process -or $provider.Process.HasExited) {
@@ -193,15 +283,13 @@ function Invoke-ECChat {
                 foreach ($call in $delta.tool_calls) {
                     $index = [string]$call.index
                     if (-not $toolCalls.ContainsKey($index)) {
+                        $toolCalls[$index] = [pscustomobject]@{ id = ''; name = ''; arguments = '' }
+                    }
+                    if ($call.id) {
                         $toolCalls[$index] = [pscustomobject]@{
-                            id        = ''
-                            name      = ''
-                            arguments = ''
+                            id = [string]$call.id; name = $toolCalls[$index].name; arguments = $toolCalls[$index].arguments
                         }
                     }
-                    if ($call.id) { $toolCalls[$index] = [pscustomobject]@{
-                        id = [string]$call.id; name = $toolCalls[$index].name; arguments = $toolCalls[$index].arguments
-                    } }
                     if ($call.function.name) {
                         $toolCalls[$index] = [pscustomobject]@{
                             id = $toolCalls[$index].id; name = [string]$call.function.name; arguments = $toolCalls[$index].arguments
@@ -233,9 +321,141 @@ function Invoke-ECChat {
         if ($response) { $response.Close() }
     }
 
+    return (ConvertTo-ECChatResult -Text $text.ToString() -ToolCalls $toolCalls -Usage $usage)
+}
+
+function Invoke-ECApiChat {
+    param(
+        [object[]]$Messages,
+        [object]$Config = (Get-ECConfig),
+        [scriptblock]$OnToken
+    )
+
+    $apiModel = [string]$Config.provider.apiModel
+    $provider = Get-ECApiProvider -Config $Config
+    if (-not $provider) {
+        throw "El proveedor API '$(  [string]$Config.provider.api)' no esta definido en config/apiProviders."
+    }
+    $model = Resolve-ECApiModel -Selection $apiModel -Config $Config
+    if (-not $model) { throw "Modelo API no encontrado: $apiModel" }
+    if (-not (Test-ECApiKeyAvailable -ApiKeyEnv $provider.ApiKeyEnv -Config $Config)) {
+        throw "Falta la clave de API: define la variable de entorno $($provider.ApiKeyEnv) y reinicia la sesion."
+    }
+
+    $body = [pscustomobject]@{
+        model       = $model.Model.Id
+        messages    = @($Messages)
+        temperature = [double]$Config.generation.temperature
+        top_p       = [double]$Config.generation.topP
+        max_tokens  = [int]$Config.generation.maxTokens
+        stream      = $true
+    }
+    $json = $body | ConvertTo-Json -Depth 25 -Compress
+    $payload = [System.Text.Encoding]::UTF8.GetBytes($json)
+
+    $baseUrl = $provider.BaseUrl.TrimEnd('/')
+    $url = "$baseUrl/chat/completions"
+
+    $request = [System.Net.HttpWebRequest]::Create($url)
+    $request.Method = 'POST'
+    $request.ContentType = 'application/json'
+    $request.Accept = 'text/event-stream'
+    $request.Timeout = [int]$Config.generation.requestTimeoutSec * 1000
+    $request.ReadWriteTimeout = [int]$Config.generation.requestTimeoutSec * 1000
+    $request.ContentLength = $payload.Length
+    $apiKey = [Environment]::GetEnvironmentVariable($provider.ApiKeyEnv)
+    [void]$request.Headers.Add('Authorization', "Bearer $apiKey")
+    if ($provider.Id -ieq 'openrouter') {
+        [void]$request.Headers.Add('HTTP-Referer', 'https://github.com/nicotips27/agente-IA27-terminal')
+        [void]$request.Headers.Add('X-Title', 'EC CLI')
+    }
+
+    $text = New-Object System.Text.StringBuilder
+    $toolCalls = @{}
+    $usage = $null
+    $response = $null
+    $reader = $null
+
+    try {
+        $requestStream = $request.GetRequestStream()
+        $requestStream.Write($payload, 0, $payload.Length)
+        $requestStream.Close()
+
+        $response = $request.GetResponse()
+        $reader = New-Object System.IO.StreamReader($response.GetResponseStream(), [System.Text.Encoding]::UTF8)
+
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if ((Get-ECRuntime 'CancelGeneration') -eq $true) { break }
+            if (-not $line.StartsWith('data:')) { continue }
+            $data = $line.Substring(5).Trim()
+            if ($data -eq '[DONE]') { break }
+            if ([string]::IsNullOrWhiteSpace($data)) { continue }
+
+            try { $chunk = $data | ConvertFrom-Json } catch { continue }
+            if ($chunk.usage) { $usage = $chunk.usage }
+            if ($chunk.error) { throw ("El proveedor devolvio un error: " + ($chunk.error | ConvertTo-Json -Compress)) }
+            if (@($chunk.choices).Count -eq 0) { continue }
+
+            $delta = $chunk.choices[0].delta
+            if ($delta -and $delta.content) {
+                [void]$text.Append($delta.content)
+                if ($OnToken) { & $OnToken ([string]$delta.content) }
+            }
+            if ($delta -and $delta.tool_calls) {
+                foreach ($call in $delta.tool_calls) {
+                    $index = [string]$call.index
+                    if (-not $toolCalls.ContainsKey($index)) {
+                        $toolCalls[$index] = [pscustomobject]@{ id = ''; name = ''; arguments = '' }
+                    }
+                    if ($call.id) {
+                        $toolCalls[$index] = [pscustomobject]@{
+                            id = [string]$call.id; name = $toolCalls[$index].name; arguments = $toolCalls[$index].arguments
+                        }
+                    }
+                    if ($call.function.name) {
+                        $toolCalls[$index] = [pscustomobject]@{
+                            id = $toolCalls[$index].id; name = [string]$call.function.name; arguments = $toolCalls[$index].arguments
+                        }
+                    }
+                    if ($call.function.arguments) {
+                        $toolCalls[$index] = [pscustomobject]@{
+                            id = $toolCalls[$index].id; name = $toolCalls[$index].name; arguments = ($toolCalls[$index].arguments + [string]$call.function.arguments)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    catch [System.Net.WebException] {
+        $detail = $_.Exception.Message
+        try {
+            if ($_.Exception.Response) {
+                $errorReader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                $detail = $errorReader.ReadToEnd()
+                $errorReader.Close()
+            }
+        }
+        catch { }
+        throw "Error del proveedor API ($($provider.Name)): $detail"
+    }
+    finally {
+        if ($reader) { $reader.Close() }
+        if ($response) { $response.Close() }
+    }
+
+    return (ConvertTo-ECChatResult -Text $text.ToString() -ToolCalls $toolCalls -Usage $usage)
+}
+
+function ConvertTo-ECChatResult {
+    param(
+        [string]$Text,
+        [object]$ToolCalls,
+        [object]$Usage
+    )
+
     $calls = @()
-    foreach ($key in $toolCalls.Keys) {
-        $item = $toolCalls[$key]
+    foreach ($key in @($ToolCalls.Keys)) {
+        $item = $ToolCalls[$key]
         $arguments = @{}
         if (-not [string]::IsNullOrWhiteSpace($item.arguments)) {
             try { $arguments = ConvertTo-ECHashtable ($item.arguments | ConvertFrom-Json) } catch { $arguments = @{ raw = $item.arguments } }
@@ -244,13 +464,52 @@ function Invoke-ECChat {
     }
 
     return [pscustomobject]@{
-        Text      = $text.ToString()
+        Text      = $Text
         ToolCalls = @($calls)
-        Usage     = $usage
+        Usage     = $Usage
     }
 }
 
+function Set-ECApiModel {
+    param(
+        [string]$ModelId,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    if ([string]::IsNullOrWhiteSpace($ModelId)) { throw 'Indica el modelo API (provider/model).' }
+    $model = Resolve-ECApiModel -Selection $ModelId -Config $Config
+    if (-not $model) { throw "Modelo API no encontrado: $ModelId" }
+
+    Stop-ECProvider
+    $Config.provider.mode = 'api'
+    $Config.provider.api = $model.Provider.Id
+    $Config.provider.apiModel = $model.Id
+    $Config.provider.ctx = [int]$model.Model.Context
+
+    Set-ECRuntime @{ ModelId = $model.Id; ProviderKind = 'api' }
+    Add-ECRecentModel -Id $model.Id
+    Write-ECAudit -Action 'model.change' -Target $model.Id -Decision 'allow' -Details ('api:' + $model.Provider.Id)
+    return $model
+}
+
+function Set-ECLocalModel {
+    param(
+        [string]$ModelPath,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    if ([string]::IsNullOrWhiteSpace($ModelPath)) { throw 'Indica la ruta del modelo local.' }
+    Stop-ECProvider
+    $Config.provider.mode = 'local'
+    $Config.provider.apiModel = ''
+    $Config.provider.model = $ModelPath
+    Set-ECRuntime @{ ProviderKind = 'local' }
+    return (Start-ECProvider -Config $Config -ModelPath $ModelPath)
+}
+
 Export-ModuleMember -Function @(
-    'Start-ECProvider', 'Stop-ECProvider', 'Set-ECProviderModel',
-    'Get-ECProviderStatus', 'Invoke-ECChat'
+    'Start-ECProvider', 'Stop-ECProvider', 'Set-ECProviderModel', 'Set-ECLocalModel',
+    'Get-ECProviderStatus', 'Invoke-ECChat',
+    'Get-ECApiProviders', 'Get-ECApiProvider', 'Resolve-ECApiModel',
+    'Test-ECApiKeyAvailable', 'Set-ECApiModel'
 )

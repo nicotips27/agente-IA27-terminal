@@ -40,6 +40,8 @@ namespace Estalingrado.EcCli
         public string workspace;
         public string network;
         public int providerPid;
+        public string providerKind;
+        public bool apiKeyReady;
         public int pid;
         public string nonce;
         public string color;
@@ -136,6 +138,8 @@ namespace Estalingrado.EcCli
         private ToolStripStatusLabel networkLabel;
         private RichTextBox consoleBox;
         private TextBox inputBox;
+        private Button modelChip;
+        private string providerKind = "local";
         private Button sendButton;
         private Label thinkingLabel;
         private readonly System.Windows.Forms.Timer thinkingTimer = new System.Windows.Forms.Timer();
@@ -217,6 +221,7 @@ namespace Estalingrado.EcCli
         private bool shutdownStarted;
         private bool allowClose;
         private int providerPid;
+        private string activeModel = "";
 
         internal MainForm(string[] args)
         {
@@ -685,15 +690,41 @@ namespace Estalingrado.EcCli
             TableLayoutPanel composerLayout = new TableLayoutPanel();
             composerLayout.Dock = DockStyle.Fill;
             composerLayout.ColumnCount = 2;
-            composerLayout.RowCount = 3;
+            composerLayout.RowCount = 4;
             composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116F));
+            composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             composerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
             composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-            composerLayout.Padding = new Padding(8, 8, 8, 4);
+            composerLayout.Padding = new Padding(8, 6, 8, 4);
             composerLayout.BackColor = EcTheme.Surface;
             composerCard.Controls.Add(composerLayout);
+
+            // Fila de cambio rapido de modelo: local o API sin salir del composer.
+            Panel modelRow = new Panel();
+            modelRow.Dock = DockStyle.Fill;
+            modelRow.BackColor = EcTheme.Surface;
+            composerLayout.Controls.Add(modelRow, 0, 0);
+
+            modelChip = EcControls.SecondaryButton("MODELO: ...");
+            modelChip.AutoSize = false;
+            modelChip.Bounds = new Rectangle(0, 0, 300, 26);
+            modelChip.Font = new Font("Segoe UI Semibold", 8F);
+            modelChip.TextAlign = ContentAlignment.MiddleLeft;
+            modelChip.Padding = new Padding(10, 0, 10, 0);
+            modelChip.Cursor = Cursors.Hand;
+            modelChip.Click += delegate { ShowModelPicker(); };
+            modelRow.Controls.Add(modelChip);
+
+            Label modelHint = new Label();
+            modelHint.AutoSize = true;
+            modelHint.Location = new Point(310, 6);
+            modelHint.Text = "pulsa para cambiar entre modelos locales y por API";
+            modelHint.Font = new Font("Segoe UI", 8F);
+            modelHint.ForeColor = EcTheme.MutedDim;
+            modelHint.BackColor = EcTheme.Surface;
+            modelRow.Controls.Add(modelHint);
 
             TableLayoutPanel inputHost = new TableLayoutPanel();
             inputHost.Dock = DockStyle.Fill;
@@ -704,7 +735,7 @@ namespace Estalingrado.EcCli
             inputHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             inputHost.BackColor = EcTheme.SurfaceRaised;
             inputHost.Padding = new Padding(14, 7, 14, 4);
-            composerLayout.Controls.Add(inputHost, 0, 0);
+            composerLayout.Controls.Add(inputHost, 0, 1);
 
             Label inputCaption = new Label();
             inputCaption.Dock = DockStyle.Fill;
@@ -734,9 +765,9 @@ namespace Estalingrado.EcCli
 
             sendButton = EcControls.PrimaryButton("ENVIAR");
             sendButton.Dock = DockStyle.Fill;
-            sendButton.Margin = new Padding(10, 18, 2, 18);
+            sendButton.Margin = new Padding(10, 12, 2, 12);
             sendButton.Click += delegate { OnSendClick(); };
-            composerLayout.Controls.Add(sendButton, 1, 0);
+            composerLayout.Controls.Add(sendButton, 1, 1);
 
             Label inputHint = new Label();
             inputHint.Dock = DockStyle.Fill;
@@ -747,7 +778,7 @@ namespace Estalingrado.EcCli
             inputHint.Font = new Font("Segoe UI", 8F);
             inputHint.ForeColor = EcTheme.MutedDim;
             inputHint.BackColor = EcTheme.Surface;
-            composerLayout.Controls.Add(inputHint, 0, 1);
+            composerLayout.Controls.Add(inputHint, 0, 2);
 
             FlowLayoutPanel quickActions = new FlowLayoutPanel();
             quickActions.Dock = DockStyle.Fill;
@@ -774,7 +805,7 @@ namespace Estalingrado.EcCli
                 "Revisa el estado actual del proyecto en busca de fugas de secretos, permisos excesivos y riesgos de ejecucion.");
             AddQuickAction(quickActions, "Explicar codigo",
                 "Explica el flujo principal de ejecucion de este repositorio con referencias a los archivos clave.");
-            composerLayout.Controls.Add(quickActions, 0, 2);
+            composerLayout.Controls.Add(quickActions, 0, 3);
             composerLayout.SetColumnSpan(quickActions, 2);
 
             thinkingReason = "INICIANDO";
@@ -1070,6 +1101,14 @@ namespace Estalingrado.EcCli
                     networkLabel.ForeColor = String.Equals(evt.web, "ON", StringComparison.OrdinalIgnoreCase)
                         ? EcTheme.Success : EcTheme.Muted;
                     if (evt.providerPid > 0) { providerPid = evt.providerPid; }
+                    // El chip del composer muestra el modelo activo y si es local o API.
+                    activeModel = evt.model;
+                    if (!String.IsNullOrEmpty(evt.providerKind)) { providerKind = evt.providerKind; }
+                    if (!String.IsNullOrEmpty(evt.model) && evt.model.IndexOf('/') >= 0 && String.IsNullOrEmpty(evt.providerKind))
+                    {
+                        providerKind = evt.model.StartsWith("local/", StringComparison.OrdinalIgnoreCase) ? "local" : "api";
+                    }
+                    UpdateModelChip();
                     break;
                 case "idle":
                     FlushConsoleSegments();
@@ -1248,7 +1287,7 @@ namespace Estalingrado.EcCli
 
         /// <summary>
         /// Atajos globales de la ventana: funcionan con cualquier control enfocado.
-        /// Ctrl+1..4 navegan, Ctrl+P abre la paleta, Ctrl+L limpia, Ctrl+M alterna el sonido y Ctrl+/ abre la ventana de ayuda.
+        /// Ctrl+1..4 navegan, Ctrl+P abre la paleta, Ctrl+K cambia de modelo, Ctrl+L limpia, Ctrl+M alterna el sonido y Ctrl+/ abre la ventana de ayuda.
         /// </summary>
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -1275,6 +1314,9 @@ namespace Estalingrado.EcCli
                     break;
                 case Keys.M:
                     ToggleNotificationSound();
+                    break;
+                case Keys.K:
+                    ShowModelPicker();
                     break;
                 case Keys.P:
                     ShowCommandPalette();
@@ -1334,6 +1376,48 @@ namespace Estalingrado.EcCli
         /// Ventana de ayuda modal: no escribe en la consola, muestra comandos y atajos
         /// con texto seleccionable y permite insertar un comando en el campo de entrada.
         /// </summary>
+        /// <summary>
+        /// Selector rapido de modelo desde el composer: lista locales y API y envia
+        /// /model al worker con el id elegido (provider/model).
+        /// </summary>
+        private void ShowModelPicker()
+        {
+            try
+            {
+                List<EcModelEntry> models = ModelPickerForm.ReadAvailableModels();
+                if (models.Count == 0)
+                {
+                    AppendConsole("[INFO] No hay modelos disponibles: revisa models/ y config/apiProviders.\r\n");
+                    return;
+                }
+                using (ModelPickerForm picker = new ModelPickerForm(models))
+                {
+                    if (picker.ShowDialog(this) == DialogResult.OK &&
+                        !String.IsNullOrEmpty(picker.SelectedModelId))
+                    {
+                        QueueCommand("/model " + picker.SelectedModelId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("ModelPicker", ex);
+                AppendConsole("[ERROR] No se pudo abrir el selector de modelos: " + ex.Message + "\r\n");
+            }
+        }
+
+        /// <summary>Actualiza el chip de modelo del composer con el id activo y su tipo.</summary>
+        private void UpdateModelChip()
+        {
+            if (modelChip == null) { return; }
+            string kind = providerKind == "api" ? "API" : "local";
+            string label = "MODELO: " + (String.IsNullOrEmpty(activeModel) ? "..." : activeModel) + "  [" + kind + "]";
+            modelChip.Text = label;
+            Color color = providerKind == "api" ? EcTheme.Success : EcTheme.Cyan;
+            modelChip.ForeColor = color;
+            uiToolTip.SetToolTip(modelChip, "Pulsa para cambiar de modelo (local o API)");
+        }
+
         private void ShowHelpWindow()
         {
             try

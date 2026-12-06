@@ -226,6 +226,8 @@ function Write-ECGuiState {
         [string]$Workspace,
         [string]$Network = 'UNKNOWN',
         [string]$Web = 'OFF',
+        [string]$ProviderKind = 'local',
+        [bool]$ApiKeyReady = $true,
         [int]$ProviderPid = 0
     )
 
@@ -236,6 +238,8 @@ function Write-ECGuiState {
         workspace   = $Workspace
         network     = $Network
         web         = $Web
+        providerKind = $ProviderKind
+        apiKeyReady = $ApiKeyReady
         providerPid = $ProviderPid
     })
 }

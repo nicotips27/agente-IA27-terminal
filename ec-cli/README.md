@@ -218,6 +218,43 @@ de scroll que producía un repintado por cada token.
   - Toggle de avisos sonoros (con estado visible).
   - Lista de modelos descargables desde `config/model-catalog.json`, con detección automática de VRAM, VRAM estimada por modelo y estado (`[OK] Compatible`, `[!] Requiere mas VRAM`, `[YA] Instalado`).
   - Botón de descarga que ejecuta `scripts/Descargar-Modelo.ps1` en segundo plano con verificación de SHA-256; el modelo recién bajado aparece solo en `/models`.
+
+## Modelos locales y por API
+
+La inferencia puede correr en la máquina (llama-server) o contra un proveedor compatible OpenAI.
+Se configura en `config/ec.config.json`:
+
+```json
+"provider": {
+  "mode": "local",
+  "api": "openrouter",
+  "apiModel": ""
+},
+"apiProviders": [
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "apiKeyEnv": "OPENROUTER_API_KEY",
+    "models": [
+      { "id": "qwen/qwen3-coder", "name": "Qwen3 Coder", "context": 262144, "tools": true, "license": "..." }
+    ]
+  }
+]
+```
+
+- `mode`: `local` arranca el motor portable; `api` habla por HTTPS con el proveedor elegido.
+- La clave se lee **solo** de la variable de entorno (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, ...) y
+  nunca se guarda en el repositorio.
+- Los modelos API entran al mismo catálogo que los locales: `/models`, `/model`, `/use` y los
+  selectores los tratan igual.
+
+### Cambiar de modelo sin salir del chat
+
+El campo de mensaje muestra un **chip con el modelo activo y su tipo** (`[local]` o `[API]`).
+Pulsarlo —o `Ctrl+K`— abre el selector rápido: buscador, filtro «solo con clave lista», insignia
+`LOC`/`API` por fila, contexto o tamaño y el estado de la clave. Al elegir uno se envía
+`/model <id>` al worker, que cambia de modelo sin tocar el contrato del bridge.
 - **Composer más claro**: campo para mensaje o comando, ayudas para `Enter`, `Shift+Enter` y adjuntos `@archivo`, con foco destacado en azul. Las sugerencias **Analizar proyecto**, **Revisar seguridad** y **Explicar código** rellenan el mensaje sin enviarlo automáticamente.
 - **Botón ENVIAR ↔ DETENER**: mientras el modelo genera, el botón cambia a "DETENER" (rojo) y permite interrumpir la generación enviando una señal de cancelación al worker.
 - **Scroll estable sin temblor**: la consola guarda la posición exacta en píxeles (`EM_GETSCROLLPOS`) antes de cada lote y la restaura (`EM_SETSCROLLPOS`) si el usuario subió a leer historial. Volver al fondo reanuda el seguimiento de la cola. `/help` y respuestas largas ya no hacen subir/bajar la ventana.
@@ -696,6 +733,7 @@ después del turno, el `/undo` **no** lo pisa: informa del conflicto y deja el a
 |---|---|---|
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` | — | Conversación / Workspace / Modelos / Agente. |
 | `Ctrl+L` | Limpia la pantalla. | Limpia la consola. |
+| `Ctrl+K` | — | Abre el selector rápido de modelo (local o API). |
 | `Ctrl+M` | — | Activa o silencia los avisos de sonido. |
 | `Ctrl+P` | Lista los comandos disponibles. | Abre la paleta de comandos con búsqueda. |
 | `Ctrl+/` | — | Abre la ventana de ayuda con comandos copiables. |
@@ -839,6 +877,7 @@ ec-cli/
   src/launcher/EC.GuiLauncher.cs Fuente de la interfaz WinForms (C#)
   src/launcher/EC.GuiTheme.cs   Tema Estalingrado (negro/cian), controles y renderer WinForms
   src/launcher/EC.GuiHelp.cs    Ventana de ayuda modal (atajos, comandos y copiado)
+  src/launcher/EC.GuiModels.cs  Selector rapido de modelo (local o API)
   assets/logo.jpg               Logo corporativo usado por la cabecera de la GUI
   scripts/Install-EC.ps1        Bootstrap portable con verificación de hash disponible
   scripts/Start-EC.ps1          Entrypoint de consola y worker de la GUI
