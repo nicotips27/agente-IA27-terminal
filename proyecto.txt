@@ -1,0 +1,11 @@
+Este es el proyecto del workspace 'gaga'.
+
+Contenido del directorio:
+- docs/
+- scripts/
+- hola.py
+- reportes/
+
+El proyecto se centra en el desarrollo de software para empresas locales.
+
+Fecha: 2026-12-06

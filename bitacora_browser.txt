@@ -1,0 +1,61 @@
+BITÁCORA EC.CLI — Herramienta browser / navegador local (Estalingrado Corp)
+=========================================================================
+
+FECHA: 2026-11-25
+REPO: C:\Users\nicot\OneDrive\Desktop\gaga\ec-cli
+COMMIT: Sin commit (working tree con cambios sin trackear)
+
+PROBLEMA
+--------
+El agente local EC CLI podía acceder a Internet unicamente via web_search y web_fetch
+(subsistema web controlado con cliente HTTP propio), pero no tenia forma de abrir y
+navegar paginas reales con el navegador local del equipo.
+
+OBJETIVO
+--------
+- Crear una herramienta de Python para que EC CLI use el navegador del equipo.
+- Acciones: navigate, back, forward, reload, title, content, click, type, close.
+- Reutilizar la politica web existente (SSRF, HTTPS, puertos, confirmacion, auditoria).
+
+DISENIO
+-------
+- Driver Python nuevo: scripts/ec_browser.py (Playwright, channel="chrome").
+- Handler en EC.Tools.psm1: gatero de acciones, validacion SSRF previa y confirmacion.
+- Registro: Register-ECTool -Name 'browser' -Required @('action').
+- Auditoria: Get-ECWebAuditTarget en EC.Web.psm1 redacta query strings del browser.
+
+ARCHIVOS MODIFICADOS
+--------------------
+scripts/ec_browser.py          Nuevo driver Python (Playwright/Chrome).
+src/EC.Tools.psm1              Handler browser + registro + diseno de auditoria.
+src/EC.Web.psm1                Redaccion del target de auditoria para browser.
+src/EC.Agents.psm1             System prompt: web_search/web_fetch/browser.
+config/agents.json             Agente code habilita browser.
+tests/Run-Tests.ps1            +9 asserts nuevos (registro, permisos, acciones, URL, cancelacion).
+README.md / docs/RED.md / docs/SEGURIDAD.md / docs/ARQUITECTURA.md / docs/MODELOS.md
+                              Documentacion de la herramienta y de la suite actualizada.
+
+HARNESS DE VERIFICACION
+----------------------
+- python -m py_compile scripts/ec_browser.py -> OK.
+- Accion desconocida sin playwright instalado -> error JSON {"status": "error", ...} OK.
+- Suite completa: 157 PASS / 0 FAIL (148 previos + 9 nuevos).
+
+RESULTADOS
+----------
+- Tool `browser` registrada y habilitada para el agente code.
+- Suite en verde.
+
+PENDIENTE (validación manual en maquina local)
+--------------------------------------------
+1. pip install playwright
+2. python -m playwright install chrome
+3. Abrir EC.GUI.exe / EC.exe y navegar con el agente.
+
+ESTADO GIT
+----------
+No commit, no push. Raiz del repo muestra archivos borrados (D) fuera de ec-cli/;
+ec-cli/ esta como untracked (??). Los cambios documentados estan solo en working tree.
+
+---
+Fin de bitacora.

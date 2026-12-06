@@ -1,0 +1,129 @@
+BITÁCORA EC.CLI — Fix scroll estable en consola (Estalingrado Corp)
+=================================================================
+
+FECHA: 2026-11-22
+REPO: C:\Users\nicot\OneDrive\Desktop\gaga\ec-cli
+COMMIT: Sin commit (working tree con cambios sin trackear)
+
+PROBLEMA
+--------
+La consola de EC.GUI rebotaba verticalmente cuando el usuario scrolleaba hacia
+arriba a leer el historial mientras el modelo seguía escribiendo (streaming).
+Al llegar nuevo texto, la vista volvía a saltar al fondo, impidiendo leer.
+
+OBJETIVO
+--------
+- Vista clavada cuando el usuario está leyendo arriba (0 rebotes).
+- Detección exacta del fondo visual para reanudar el follow (auto-scroll).
+- ENVIAR ↔ DETENER, copiar/exportar, tema Estalingrado Corp (#09090B / #06B6D4).
+- 120 PASS / 0 FAIL en suite sin dependencias externas.
+
+CAUSA RAÍZ
+----------
+`ScrollToCaret()` deja el scroll en **1455 px**, pero el fondo visual real
+está en **1466 px** (`nMax - nPage`, con `nMax=1830`, `nPage=364` en la consola
+de prueba). Esos 11 px hacían que `IsConsoleAtBottomNative()` devolviera
+`False` incluso cuando el usuario volvía al fondo: el follow nunca se reanudaba.
+
+ARCHIVOS MODIFICADOS
+--------------------
+ec-cli/src/launcher/EC.GuiLauncher.cs
+  - Agregado P/Invoke `GetScrollInfo` + struct `ScrollInfo` (SB_VERT, SIF_RANGE,
+    SIF_PAGE, SIF_POS).
+  - `GetConsoleBottomScrollY()` → devuelve `nMax - nPage` (fallback con
+    `GetPositionFromCharIndex(TextLength)`).
+  - `IsConsoleAtBottomNative()` → usa `GetScrollInfo` con tolerancia de 1 línea.
+  - `ScrollConsoleToBottom()` → ya no usa `ScrollToCaret()`, usa
+    `SetConsoleScrollY(GetConsoleBottomScrollY())`.
+  - `FlushConsoleSegments()` → un único `AppendText` por lote (120 ms),
+    colores aplicados con `Select` + `SelectionColor` sobre el rango ya insertado
+    (`ConsoleColorRun` agrupa segmentos consecutivos del mismo color).
+  - Scroll guardado/restaurado en píxeles: `GetConsoleScrollY()` /
+    `SetConsoleScrollY()` (EM_GETSCROLLPOS / EM_SETSCROLLPOS).
+  - Eliminado código muerto/roto:
+    * `consoleFirstVisibleCharIndex`, `consoleFollowTail`
+    * `GetFirstVisibleCharIndex`, `RestoreFirstVisibleCharIndex`
+    * `GetConsoleScrollPosition`, `SetConsoleScrollPosition`
+    * `ScrollInfo`, `SIF_*`, `GetScrollInfo`, `SetScrollInfo` (versiones viejas)
+    * `EM_POSFROMCHAR`, `NativePoint` duplicado
+  - `OnConsoleVScroll` → marca `consoleUserScrolled` según `IsConsoleAtBottomNative`.
+
+ec-cli/tests/Run-Tests.ps1
+  - Aserciones obsoletas reemplazadas por las reales:
+    * `GetScrollInfo`, `EM_GETSCROLLPOS`, `EM_SETSCROLLPOS`
+    * `GetConsoleScrollY`, `SetConsoleScrollY(savedScrollY)`
+    * `GetConsoleBottomScrollY`, `IsConsoleAtBottomNative`, `ScrollConsoleToBottom`
+    * `Assert-NotContains 'consoleBox.ScrollToCaret()'`
+    * `ConsoleColorRun`
+
+ec-cli/scripts/Build-Launcher.ps1
+  - Sin cambios funcionales; compila EC.exe (372 KB) y EC.GUI.exe (417 KB).
+
+README.md
+  - Lotes 120 ms + `AppendText` único.
+  - Scroll estable con píxeles (EM_GETSCROLLPOS / EM_SETSCROLLPOS).
+  - 120 PASS / 0 FAIL.
+
+docs/ARQUITECTURA.md
+  - Sección "Scroll inteligente y estable" reescrita con el mecanismo final:
+    tres mediciones nativas (EM_GETSCROLLPOS, GetScrollInfo, fallback),
+    flujo de FlushConsoleSegments, tolerancia dinámica, harness verificado.
+
+docs/MODELOS.md
+  - Contador de tests actualizado a 120 PASS / 0 FAIL.
+
+HARNESS DE VERIFICACIÓN (ec-harness4.cs)
+----------------------------------------
+Compila la GUI real (MainForm) por reflexión, sin arrancar el worker PowerShell.
+
+Fases:
+1. Llenar consola (120 líneas) → overflow.
+2. Usuario sube (EM_SETSCROLLPOS a 120 px) → `userScrolled=True`, `nativeBottom=False`.
+3. Streaming 40 lotes → **0 desviaciones** (first 536→536, y 120→120).
+4. Usuario vuelve al fondo (ScrollConsoleToBottom) → `userScrolled=False`, `nativeBottom=True`.
+5. Streaming 20 lotes → follow activo (first 6586→6654, y 1466→1481).
+6. Usuario sube otra vez → bloqueo de nuevo **0 desviaciones**.
+
+Resultados clave:
+- LOCKED (usuario arriba): 40 muestras, min=max=lockedFirst, desviaciones=0.
+- Fondo real detectado: `nativeBottom=True` a 1455 px (tolerancia 16 px = Font.Height).
+- Follow reanudado: `userScrolled=False`, first crece, scroll avanza.
+- LOCKED2: 30 muestras, 0 desviaciones.
+
+COMANDOS EJECUTADOS
+-------------------
+& "C:\WINDOWS\Microsoft.NET\Framework64\v4.0.30319\csc.exe" ... ec-harness4.cs
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
+
+RESULTADOS FINALES
+------------------
+EC.GUI.exe: 417 KB, compila limpio.
+Suite: 120 PASS / 0 FAIL.
+Harness: locked view sin rebotes (yMin==yMax), fondo detectado, follow reanudado.
+
+PENDIENTE (validación manual)
+-----------------------------
+1. Abrir EC.GUI.exe.
+2. Generar respuesta larga (ej. `/help` o prompt que produzca >2500 chars).
+3. Scrollear hacia arriba durante el streaming → la vista NO debe moverse.
+4. Volver al fondo (rueda o click en scrollbar) → el follow debe reanudarse.
+5. Confirmar que ENVIAR se vuelve DETENER y viceversa, copiar/exportar funcionan.
+
+NOTAS TÉCNICAS
+--------------
+- Modelo local 7B ~40 chars/s en llama-server 127.0.0.1:18080.
+- RichEdit clase: WindowsForms10.RichEdit20W.app.0.34f5582_r6_ad1.
+- WordWrap=true, ScrollBars=Vertical, Dock=Fill en Panel con Padding.
+- consoleFlushTimer.Interval = 120 ms (antes 90/40).
+- Named Pipe aleatorio + nonce de sesión para comunicación GUI ↔ worker.
+- Tema Estalingrado Corp: Background #09090B, Cyan #06B6D4, DangerBright #FF3B30.
+
+ESTADO GIT
+----------
+No commit, no push. Raíz del repo muestra archivos borrados (D) fuera de ec-cli/;
+ec-cli/ está como untracked (??). Los cambios documentados aquí están solo en
+working tree.
+
+---
+Fin de bitácora.
