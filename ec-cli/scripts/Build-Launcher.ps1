@@ -32,11 +32,13 @@ $guiSource = Join-Path $root 'src/launcher/EC.GuiLauncher.cs'
 $guiThemeSource = Join-Path $root 'src/launcher/EC.GuiTheme.cs'
 $guiPaletteSource = Join-Path $root 'src/launcher/EC.GuiPalette.cs'
 $guiNotificationSource = Join-Path $root 'src/launcher/EC.GuiNotifications.cs'
+$guiHelpSource = Join-Path $root 'src/launcher/EC.GuiHelp.cs'
 if (-not (Test-Path -LiteralPath $consoleSource)) { throw "Falta el codigo fuente: $consoleSource" }
 if (-not (Test-Path -LiteralPath $guiSource)) { throw "Falta el codigo fuente: $guiSource" }
 if (-not (Test-Path -LiteralPath $guiThemeSource)) { throw "Falta el codigo fuente: $guiThemeSource" }
 if (-not (Test-Path -LiteralPath $guiPaletteSource)) { throw "Falta el codigo fuente: $guiPaletteSource" }
 if (-not (Test-Path -LiteralPath $guiNotificationSource)) { throw "Falta el codigo fuente: $guiNotificationSource" }
+if (-not (Test-Path -LiteralPath $guiHelpSource)) { throw "Falta el codigo fuente: $guiHelpSource" }
 
 if (-not $Output) { $Output = Join-Path $root 'EC.exe' }
 if (-not $GuiOutput) { $GuiOutput = Join-Path $root 'EC.GUI.exe' }
@@ -76,7 +78,7 @@ if (-not $NoIcon) {
 Write-Host "  Compilador: $csc"
 # Primero la consola: un error de la GUI no debe inutilizar EC.exe.
 Invoke-ECCompilation -SourcePath @($consoleSource) -OutputPath $Output -Target 'exe' -Label 'EC.exe (consola)'
-Invoke-ECCompilation -SourcePath @($guiSource, $guiThemeSource, $guiPaletteSource, $guiNotificationSource) -OutputPath $GuiOutput -Target 'winexe' -References @('System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll') -Label 'EC.GUI.exe (grafica)'
+Invoke-ECCompilation -SourcePath @($guiSource, $guiThemeSource, $guiPaletteSource, $guiNotificationSource, $guiHelpSource) -OutputPath $GuiOutput -Target 'winexe' -References @('System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll') -Label 'EC.GUI.exe (grafica)'
 
 foreach ($artifact in @($Output, $GuiOutput)) {
     if (-not (Test-Path -LiteralPath $artifact)) { throw "No se genero el ejecutable: $artifact" }

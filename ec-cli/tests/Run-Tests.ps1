@@ -448,6 +448,7 @@ $guiThemeSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.Gui
 $guiPaletteSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiPalette.cs') -Raw -Encoding UTF8
 $guiNotificationSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiNotifications.cs') -Raw -Encoding UTF8
 $iconSource = Get-Content -LiteralPath (Join-Path $root 'scripts/New-ECIcon.ps1') -Raw -Encoding UTF8
+$guiHelpSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiHelp.cs') -Raw -Encoding UTF8
 $buildSource = Get-Content -LiteralPath (Join-Path $root 'scripts/Build-Launcher.ps1') -Raw -Encoding UTF8
 $secureGuiSource = Get-Content -LiteralPath (Join-Path $root 'scripts/Start-EC-Gui-Secure.ps1') -Raw -Encoding UTF8
 $secureGuiCmd = Get-Content -LiteralPath (Join-Path $root 'EC-GUI-Seguro.cmd') -Raw -Encoding UTF8
@@ -491,6 +492,18 @@ Assert-Contains $iconSource 'New-ECIconMaster' 'El icono se pinta una sola vez a
 Assert-Contains $iconSource 'HighQualityBicubic' 'Cada tamano del icono se reduce con interpolacion bicubica'
 Assert-Contains $iconSource 'Compact' 'El icono usa un diseno compacto en tamanos pequenos'
 Assert-Contains $iconSource 'FromArgb(255, 10, 132, 255)' 'El icono adopta el acento macOS #0A84FF'
+Assert-Contains $buildSource '$guiHelpSource' 'El build compila tambien la ventana de ayuda'
+Assert-Contains $guiHelpSource 'class HelpDialogForm' 'La GUI incluye una ventana de ayuda propia'
+Assert-Contains $guiHelpSource 'ReadOnly = true' 'El texto de la ayuda es de solo lectura y seleccionable'
+Assert-Contains $guiHelpSource 'ShortcutsEnabled = true' 'La ayuda permite copiar con Ctrl+C'
+Assert-Contains $guiHelpSource 'Clipboard.SetText' 'La ayuda copia comandos al portapapeles'
+Assert-Contains $guiHelpSource 'GetEcCommandCatalog' 'La ayuda reutiliza el catalogo de la paleta de comandos'
+Assert-Contains $guiHelpSource 'ApplyFilter' 'La ayuda se puede filtrar mientras se lee'
+Assert-Contains $guiHelpSource 'SelectedCommand' 'La ayuda puede insertar un comando en el campo de entrada'
+Assert-Contains $guiSource 'delegate { ShowHelpWindow(); }' 'El boton Ayuda abre la ventana en lugar de escribir en la consola'
+Assert-True (-not $guiSource.Contains('QueueCommand("/help")')) 'Ayuda ya no envia /help a la consola'
+Assert-Contains $guiSource 'ShowHelpWindow' 'La ventana principal sabe abrir la ayuda'
+Assert-Contains $guiSource 'case Keys.Oem2:' 'El atajo Ctrl+/ sigue abriendo la ayuda'
 Assert-Contains $guiNotificationSource 'PlaySoundW' 'La GUI reproduce los sonidos locales con winmm'
 Assert-Contains $guiNotificationSource 'SND_ASYNC' 'Los sonidos asincronos no bloquean el streaming'
 Assert-Contains $guiNotificationSource 'ResolveSoundPath' 'Los sonidos se resuelven junto al ejecutable'

@@ -212,6 +212,7 @@ de scroll que producía un repintado por cada token.
 **Novedades de interfaz:**
 - **Chrome y navegación macOS**: los tres controles de ventana son funcionales; la barra lateral agrupa conversación, workspace, modelos, agentes, recursos y soporte. Incluye iconos vectoriales, indicadores de atajo y tooltips; los botones admiten clic, foco y `Enter`/`Espacio`.
 - **Paleta de comandos**: `Ctrl+P` abre un buscador modal con comandos agrupados por categoría, filtrado instantáneo y navegación con flechas, `Enter` y `Esc`.
+- **Ventana de ayuda**: el botón **Ayuda** y `Ctrl+/` abren una ventana modal en lugar de escribir en la consola. Lista atajos, comandos y herramientas con texto seleccionable y copiable (`Ctrl+C`, `Ctrl+A`, menú contextual), botones **Copiar todo** y **Copiar selección**, filtro instantáneo y doble clic (o botón **Insertar**) para dejar el comando elegido en el campo de entrada, listo para ejecutarlo.
 - **Avisos de sonido heredados de IA27 Terminal**: la GUI reproduce los dos WAV originales de `notificacion/` al terminar una respuesta, cuando pide un permiso o entrada, y ante errores del worker. La reproducción es asíncrona y no bloquea el streaming. El botón **Sonido** de la barra lateral o `Ctrl+M` activa/silencia los avisos durante la sesión.
 - **Composer más claro**: campo para mensaje o comando, ayudas para `Enter`, `Shift+Enter` y adjuntos `@archivo`, con foco destacado en azul. Las sugerencias **Analizar proyecto**, **Revisar seguridad** y **Explicar código** rellenan el mensaje sin enviarlo automáticamente.
 - **Botón ENVIAR ↔ DETENER**: mientras el modelo genera, el botón cambia a "DETENER" (rojo) y permite interrumpir la generación enviando una señal de cancelación al worker.
@@ -693,6 +694,7 @@ después del turno, el `/undo` **no** lo pisa: informa del conflicto y deja el a
 | `Ctrl+L` | Limpia la pantalla. | Limpia la consola. |
 | `Ctrl+M` | — | Activa o silencia los avisos de sonido. |
 | `Ctrl+P` | Lista los comandos disponibles. | Abre la paleta de comandos con búsqueda. |
+| `Ctrl+/` | — | Abre la ventana de ayuda con comandos copiables. |
 | `Ctrl+/` | — | Muestra la ayuda. |
 | `Esc` | — | Cancela la generación activa. |
 | `Shift+Tab` | Cambia de agente (solo agentes `primary`/`all`). | — |
@@ -832,6 +834,7 @@ ec-cli/
   src/launcher/EC.Launcher.cs   Fuente del lanzador de consola (C#)
   src/launcher/EC.GuiLauncher.cs Fuente de la interfaz WinForms (C#)
   src/launcher/EC.GuiTheme.cs   Tema Estalingrado (negro/cian), controles y renderer WinForms
+  src/launcher/EC.GuiHelp.cs    Ventana de ayuda modal (atajos, comandos y copiado)
   assets/logo.jpg               Logo corporativo usado por la cabecera de la GUI
   scripts/Install-EC.ps1        Bootstrap portable con verificación de hash disponible
   scripts/Start-EC.ps1          Entrypoint de consola y worker de la GUI

@@ -465,8 +465,8 @@ namespace Estalingrado.EcCli
             commandButton.Click += delegate { commandMenu.Show(commandButton, new Point(0, commandButton.Height + 4)); };
 
             AddSidebarSection("SOPORTE");
-            AddToolbarButton("Ayuda", delegate { QueueCommand("/help"); }, "Ctrl+/", EcGlyphKind.Question,
-                "Muestra la ayuda completa y los atajos (Ctrl+/)");
+            AddToolbarButton("Ayuda", delegate { ShowHelpWindow(); }, "Ctrl+/", EcGlyphKind.Question,
+                "Abre la ventana de ayuda con comandos y atajos (Ctrl+/)");
             soundButton = AddNavButton("Sonido: ON", delegate { ToggleNotificationSound(); }, "Ctrl+M", EcGlyphKind.Bell,
                 "Activa o silencia los avisos de respuesta, permisos y errores (Ctrl+M)");
 
@@ -1253,7 +1253,7 @@ namespace Estalingrado.EcCli
 
         /// <summary>
         /// Atajos globales de la ventana: funcionan con cualquier control enfocado.
-        /// Ctrl+1..4 navegan, Ctrl+P abre la paleta, Ctrl+L limpia, Ctrl+M alterna el sonido y Ctrl+/ muestra la ayuda.
+        /// Ctrl+1..4 navegan, Ctrl+P abre la paleta, Ctrl+L limpia, Ctrl+M alterna el sonido y Ctrl+/ abre la ventana de ayuda.
         /// </summary>
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -1286,7 +1286,7 @@ namespace Estalingrado.EcCli
                     break;
                 // Keys.Oem2 y Keys.OemQuestion comparten valor en el teclado espanol (/).
                 case Keys.Oem2:
-                    if (!busy) { QueueCommand("/help"); }
+                    ShowHelpWindow();
                     break;
                 default:
                     return;
@@ -1335,7 +1335,33 @@ namespace Estalingrado.EcCli
             }
         }
 
-        private static List<EcCommandEntry> GetEcCommandCatalog()
+        /// <summary>
+        /// Ventana de ayuda modal: no escribe en la consola, muestra comandos y atajos
+        /// con texto seleccionable y permite insertar un comando en el campo de entrada.
+        /// </summary>
+        private void ShowHelpWindow()
+        {
+            try
+            {
+                using (HelpDialogForm help = new HelpDialogForm())
+                {
+                    if (help.ShowDialog(this) == DialogResult.OK &&
+                        !String.IsNullOrEmpty(help.SelectedCommand))
+                    {
+                        inputBox.Text = help.SelectedCommand;
+                        inputBox.Focus();
+                        inputBox.SelectionStart = inputBox.Text.Length;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("Help", ex);
+                AppendConsole("[ERROR] No se pudo abrir la ventana de ayuda: " + ex.Message + "\r\n");
+            }
+        }
+
+        internal static List<EcCommandEntry> GetEcCommandCatalog()
         {
             List<EcCommandEntry> entries = new List<EcCommandEntry>();
             entries.Add(new EcCommandEntry("/help", "Muestra la ayuda completa de EC CLI", "General"));

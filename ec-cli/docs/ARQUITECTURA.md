@@ -429,6 +429,28 @@ diálogos de confirmación, selección y entrada.
 ENVIAR/DETENER ya no depende de un segundo rótulo interno. Nada de esta capa cambia el pipe JSON,
 los comandos del worker, los permisos ni el streaming.
 
+### Ayuda en ventana propia
+
+El botón **Ayuda** y `Ctrl+/` abren `HelpDialogForm` (`EC.GuiHelp.cs`), un modal sin marco con el
+mismo lenguaje visual que la paleta. Antes enviaban `/help` al worker y la respuesta se escribía en
+la consola; ahora la información se presenta en una ventana donde el usuario puede trabajar con
+ella:
+
+- el contenido es un `RichTextBox` de solo lectura con `ShortcutsEnabled`, selección con mouse y
+  teclado, `Ctrl+C` para copiar (si no hay selección copia la línea completa), `Ctrl+A` para
+  seleccionar todo y un menú contextual oscuro con *Copiar selección*, *Copiar línea actual*,
+  *Copiar todo*, *Seleccionar todo* e *Insertar comando*;
+- botones **COPIAR TODO**, **COPIAR SELECCION**, **INSERTAR** y **CERRAR** en una tabla de dos
+  columnas (texto a la izquierda, acciones a la derecha) para que nunca se solapen;
+- filtro instantáneo por comando, descripción o sección, con contador de coincidencias;
+- doble clic sobre una línea (o el botón INSERTAR) devuelve el comando a la ventana principal, que
+  lo escribe en el campo de entrada y le da foco: el usuario lo revisa y pulsa Enter;
+- el catálogo sale de `MainForm.GetEcCommandCatalog()`, el mismo que usa la paleta, más una
+  sección de atajos, de modo que no puede desactualizarse respecto de `Ctrl+P`;
+
+El comando `/help` sigue existiendo y se sigue enviando al worker: solo cambia la ruta que usa el
+atajo gráfico. La inferencia, los permisos y el pipe JSON no se tocan.
+
 ## Icono de marca
 
 `scripts/New-ECIcon.ps1` genera `src/launcher/ec.ico` con los tamaños 16, 24, 32, 48, 64, 128 y 256
