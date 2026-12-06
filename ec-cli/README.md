@@ -216,8 +216,8 @@ de scroll que producía un repintado por cada token.
 - **Avisos de sonido heredados de IA27 Terminal**: la GUI reproduce los dos WAV originales de `notificacion/` al terminar una respuesta, cuando pide un permiso o entrada, y ante errores del worker. La reproducción es asíncrona y no bloquea el streaming. El botón **Configuración** de la barra lateral abre una ventana modal con el control de sonido (también `Ctrl+M` alterna el sonido desde cualquier parte).
 - **Ventana de configuración**: desde el botón **Configuración** se accede a una ventana modal con:
   - Toggle de avisos sonoros (con estado visible).
-  - Lista de modelos compatibles para descargar, con detección automática de VRAM y estimación de requisitos por modelo.
-  - Botón de descarga que usa el script `Descargar-Modelo.ps1` en segundo plano.
+  - Lista de modelos descargables desde `config/model-catalog.json`, con detección automática de VRAM, VRAM estimada por modelo y estado (`[OK] Compatible`, `[!] Requiere mas VRAM`, `[YA] Instalado`).
+  - Botón de descarga que ejecuta `scripts/Descargar-Modelo.ps1` en segundo plano con verificación de SHA-256; el modelo recién bajado aparece solo en `/models`.
 - **Composer más claro**: campo para mensaje o comando, ayudas para `Enter`, `Shift+Enter` y adjuntos `@archivo`, con foco destacado en azul. Las sugerencias **Analizar proyecto**, **Revisar seguridad** y **Explicar código** rellenan el mensaje sin enviarlo automáticamente.
 - **Botón ENVIAR ↔ DETENER**: mientras el modelo genera, el botón cambia a "DETENER" (rojo) y permite interrumpir la generación enviando una señal de cancelación al worker.
 - **Scroll estable sin temblor**: la consola guarda la posición exacta en píxeles (`EM_GETSCROLLPOS`) antes de cada lote y la restaura (`EM_SETSCROLLPOS`) si el usuario subió a leer historial. Volver al fondo reanuda el seguimiento de la cola. `/help` y respuestas largas ya no hacen subir/bajar la ventana.

@@ -484,7 +484,9 @@ informativos como `/help`. El botón **Configuración** (icono de engranaje) en 
 `SettingsDialogForm`, un modal con:
 
 - **Toggle de sonido**: checkbox que refleja el estado actual y permite activar/desactivar los avisos; el texto de estado cambia dinámicamente.
-- **Descarga de modelos**: lista los modelos de `config/models.json` con su nombre, parámetros, cuantización, contexto, licencia y VRAM estimada. La ventana detecta la VRAM disponible vía WMI (`GetAvailableVRAM`) y marca cada modelo como compatible o no (`EstimateVRAM`). Al pulsar **DESCARGAR**, se invoca `scripts/Descargar-Modelo.ps1` en segundo plano mostrando la salida en tiempo real; al terminar refresca el catálogo con `/models list`.
+- **Descarga de modelos**: lista el catálogo curado de `config/model-catalog.json` con nombre, repositorio, archivo, cuantización, contexto, licencia, tamaño y VRAM estimada. La ventana detecta la VRAM disponible vía WMI (`GetAvailableVRAM`) y marca cada modelo como `[OK] Compatible`, `[!] Requiere mas VRAM` o `[YA] Instalado`. La VRAM estimada se calcula sobre el **tamaño real del archivo** más un 15 % de margen para el contexto KV y los buffers de llama.cpp (`EstimateVRAM`). Al pulsar **DESCARGAR** se invoca `scripts/Descargar-Modelo.ps1`, que verifica tamaño y SHA-256 contra Hugging Face; al terminar, `Get-ECModelCatalog` descubre el archivo nuevo en `models/` y aparece en `/models` sin tocar `models.json`.
+
+> `models.json` y el catálogo no son lo mismo: `models.json` describe los modelos **ya instalados** (rutas locales), mientras que `config/model-catalog.json` lista modelos **descargables** con repositorio y archivo verificados. Una entrada sin `repo` o sin `file` se descarta: no se aceptan rutas inventadas.
 - El control de sonido sigue disponible globalmente con `Ctrl+M` desde cualquier parte de la aplicación.
 
 ## Scroll inteligente y estable en la consola

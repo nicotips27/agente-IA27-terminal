@@ -2587,69 +2587,88 @@ namespace Estalingrado.EcCli
             if (enabled) { EcNotificationSound.PlayCompleted(); }
         }
 
-        private void LoadAvailableModels()
+private void LoadAvailableModels()
         {
             modelListBox.Items.Clear();
             availableModels.Clear();
-            modelDetailLabel.Text = "Cargando lista de modelos compatibles...";
+            modelDetailLabel.Text = "Cargando catalogo de modelos descargables...";
             downloadButton.Enabled = false;
 
             try
             {
-                // Detectar VRAM disponible de forma aproximada
+                // VRAM real detectada en la maquina.
                 int vramMB = GetAvailableVRAM();
-                string vramInfo = vramMB > 0 ? string.Format(" ({0} MB VRAM detectados)", vramMB) : " (VRAM no detectada, asumiendo CPU)";
+                string vramInfo = vramMB > 0 ? string.Format(" ({0} MB de VRAM detectados)", vramMB) : " (VRAM no detectada: se asume CPU)";
 
-                // Leer models.json para obtener modelos conocidos
-                string modelsJsonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "models.json");
-                if (File.Exists(modelsJsonPath))
+                // Catalogo curado: repositorios y archivos REALES verificados.
+                // A diferencia de models.json (que solo lista modelos ya instalados),
+                // cada entrada aqui tiene un repo y un file descargables.
+                string catalogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "model-catalog.json");
+                if (!File.Exists(catalogPath))
                 {
-                    var json = File.ReadAllText(modelsJsonPath);
-                    var config = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
-                    var providers = (Dictionary<string, object>)config["providers"];
-                    var local = (Dictionary<string, object>)providers["local"];
-                    var models = (Dictionary<string, object>)local["models"];
-
-                    foreach (var kvp in models)
-                    {
-                        var modelData = (Dictionary<string, object>)kvp.Value;
-                        string name = (string)modelData["name"];
-                        string file = (string)modelData["file"];
-                        string context = modelData.ContainsKey("context") ? modelData["context"].ToString() : "";
-                        string parameters = modelData.ContainsKey("parameters") ? modelData["parameters"].ToString() : "";
-                        string quantization = modelData.ContainsKey("quantization") ? modelData["quantization"].ToString() : "";
-                        string license = modelData.ContainsKey("license") ? modelData["license"].ToString() : "";
-
-                        // Estimar requerimiento de VRAM basado en parametros y cuantizacion
-                        int estimatedVRAM = EstimateVRAM(parameters, quantization);
-
-                        bool compatible = vramMB == 0 || estimatedVRAM <= vramMB;
-                        string status = compatible ? "[OK] Compatible" : "[!] Requiere mas VRAM";
-
-                        var info = new ModelInfo
-                        {
-                            Id = kvp.Key,
-                            Name = name,
-                            File = file,
-                            Context = context,
-                            Parameters = parameters,
-                            Quantization = quantization,
-                            License = license,
-                            EstimatedVRAM = estimatedVRAM,
-                            Compatible = compatible,
-                            Status = status
-                        };
-                        availableModels.Add(info);
-                        modelListBox.Items.Add(info);
-                    }
+                    modelDetailLabel.Text = "No se encontro config/model-catalog.json.";
+                    return;
                 }
 
-                modelDetailLabel.Text = string.Format("Se encontraron {0} modelos.{1}\n\nSelecciona uno para ver detalles y descargarlo.", availableModels.Count, vramInfo);
+                var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                var catalog = serializer.DeserializeObject(File.ReadAllText(catalogPath)) as Dictionary<string, object>;
+                if (catalog == null || !catalog.ContainsKey("models"))
+                {
+                    modelDetailLabel.Text = "El catalogo no tiene el formato esperado.";
+                    return;
+                }
+
+                // El estimado usa el tamano real del archivo mas el margen del
+                // contexto KV y los buffers de llama.cpp (aprox. 15 por ciento).
+                foreach (Dictionary<string, object> entry in (object[])catalog["models"])
+                {
+                    string id = entry.ContainsKey("id") ? entry["id"].ToString() : "";
+                    string name = entry.ContainsKey("name") ? entry["name"].ToString() : "";
+                    string repo = entry.ContainsKey("repo") ? entry["repo"].ToString() : "";
+                    string file = entry.ContainsKey("file") ? entry["file"].ToString() : "";
+                    string parameters = entry.ContainsKey("parameters") ? entry["parameters"].ToString() : "";
+                    string quantization = entry.ContainsKey("quantization") ? entry["quantization"].ToString() : "";
+                    string license = entry.ContainsKey("license") ? entry["license"].ToString() : "";
+                    string context = entry.ContainsKey("context") ? entry["context"].ToString() : "";
+                    int sizeMB = entry.ContainsKey("sizeMB") ? Convert.ToInt32(entry["sizeMB"]) : 0;
+
+                    // Sin repo o sin archivo la entrada no es descargable: se descarta.
+                    if (string.IsNullOrEmpty(repo) || string.IsNullOrEmpty(file)) { continue; }
+
+                    int estimatedVRAM = EstimateVRAM(sizeMB);
+                    bool compatible = vramMB == 0 || estimatedVRAM <= vramMB;
+                    string status = compatible ? "[OK] Compatible" : "[!] Requiere mas VRAM";
+
+                    bool installed = File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "models", file));
+                    if (installed) { status = "[YA] Instalado"; }
+
+                    var info = new ModelInfo
+                    {
+                        Id = id,
+                        Name = name,
+                        Repo = repo,
+                        File = file,
+                        Context = context,
+                        Parameters = parameters,
+                        Quantization = quantization,
+                        License = license,
+                        SizeMB = sizeMB,
+                        EstimatedVRAM = estimatedVRAM,
+                        Compatible = compatible,
+                        Installed = installed,
+                        Status = status
+                    };
+                    availableModels.Add(info);
+                    modelListBox.Items.Add(info);
+                }
+
+                modelDetailLabel.Text = string.Format("{0} modelos en el catalogo{1}.{2}", availableModels.Count, vramInfo,
+                    Environment.NewLine + "Selecciona uno para ver el detalle y descargarlo.");
             }
             catch (Exception ex)
             {
-                modelDetailLabel.Text = "Error cargando modelos: " + ex.Message;
-                Program.LogGuiException("SettingsModels", ex);
+                modelDetailLabel.Text = "Error cargando el catalogo: " + ex.Message;
+                Program.LogGuiException("SettingsCatalog", ex);
             }
         }
 
@@ -2657,7 +2676,6 @@ namespace Estalingrado.EcCli
         {
             try
             {
-                // Intentar obtener VRAM via WMI (puede requerir permisos de admin)
                 var searcher = new System.Management.ManagementObjectSearcher("SELECT AdapterRAM FROM Win32_VideoController");
                 long totalBytes = 0;
                 foreach (var obj in searcher.Get())
@@ -2665,8 +2683,7 @@ namespace Estalingrado.EcCli
                     if (obj["AdapterRAM"] != null)
                     {
                         long v = Convert.ToInt64(obj["AdapterRAM"]);
-                        if (v > 0 && v < 1024L * 1024 * 1024 * 32) // Sanity check: max 32GB
-                            totalBytes += v;
+                        if (v > 0 && v < 1024L * 1024 * 1024 * 32) { totalBytes += v; }
                     }
                 }
                 return (int)(totalBytes / (1024 * 1024));
@@ -2677,37 +2694,15 @@ namespace Estalingrado.EcCli
             }
         }
 
-        private int EstimateVRAM(string parameters, string quantization)
+        /// <summary>
+        /// VRAM estimada para un modelo: tamano real del archivo mas el margen del
+        /// contexto KV y los buffers de computo de llama.cpp.
+        /// </summary>
+        private int EstimateVRAM(int sizeMB)
         {
-            // Extraer numero de parametros (ej: "7B" -> 7)
-            int paramCount = 0;
-            if (!string.IsNullOrEmpty(parameters))
-            {
-                var match = System.Text.RegularExpressions.Regex.Match(parameters, @"(\d+)");
-                if (match.Success) paramCount = int.Parse(match.Groups[1].Value);
-            }
-
-            // Multiplicador segun cuantizacion (bytes por parametro aprox)
-            double factor = 1.0;
-            if (!string.IsNullOrEmpty(quantization))
-            {
-                var q = quantization.ToUpperInvariant();
-                if (q.Contains("Q2")) factor = 0.25;
-                else if (q.Contains("Q3")) factor = 0.33;
-                else if (q.Contains("Q4")) factor = 0.5;
-                else if (q.Contains("Q5")) factor = 0.62;
-                else if (q.Contains("Q6")) factor = 0.75;
-                else if (q.Contains("Q8")) factor = 1.0;
-                else factor = 1.0; // FP16/FP32
-            }
-
-            // VRAM estimada en MB = parametros * factor * 1.2 (overhead)
-            if (paramCount > 0)
-                return (int)((long)paramCount * 1024 * factor * 1.2);
-            return 0;
-        }
-
-        private void UpdateModelDetail()
+            if (sizeMB <= 0) { return 0; }
+            return (int)((long)sizeMB * 115 / 100);
+        }private void UpdateModelDetail()
         {
             if (modelListBox.SelectedIndex < 0 || modelListBox.SelectedIndex >= availableModels.Count)
             {
@@ -2718,31 +2713,38 @@ namespace Estalingrado.EcCli
             }
 
             var model = availableModels[modelListBox.SelectedIndex];
-            var sb = new StringBuilder();
-            sb.AppendLine("Nombre: " + model.Name);
-            sb.AppendLine("ID: " + model.Id);
-            sb.AppendLine("Parametros: " + model.Parameters);
-            sb.AppendLine("Cuantizacion: " + model.Quantization);
-            sb.AppendLine("Contexto: " + model.Context + " tokens");
-            sb.AppendLine("Licencia: " + model.License);
-            sb.AppendLine("VRAM estimada: " + (model.EstimatedVRAM > 0 ? model.EstimatedVRAM + " MB" : "Desconocida"));
-            sb.AppendLine("Estado: " + model.Status);
-            sb.AppendLine();
-            sb.AppendLine("Archivo: " + model.File);
+            var builder = new StringBuilder();
+            builder.AppendLine("Nombre: " + model.Name);
+            builder.AppendLine("Repositorio: " + model.Repo);
+            builder.AppendLine("Archivo: " + model.File);
+            builder.AppendLine("Parametros: " + model.Parameters + "   Cuantizacion: " + model.Quantization);
+            builder.AppendLine("Contexto: " + model.Context + " tokens");
+            builder.AppendLine("Licencia: " + model.License);
+            builder.AppendLine("Tamano: " + model.SizeMB + " MB");
+            builder.AppendLine("VRAM estimada: " + model.EstimatedVRAM + " MB");
+            builder.AppendLine("Estado: " + model.Status);
 
-            modelDetailLabel.Text = sb.ToString();
-            downloadButton.Enabled = true;
-            downloadStatusLabel.Text = model.Compatible
-                ? "Compatible con tu hardware. Pulsa DESCARGAR para iniciar."
-                : "Puede requerir mas VRAM de la disponible. Aun puedes intentarlo.";
+            modelDetailLabel.Text = builder.ToString();
+            downloadButton.Enabled = !model.Installed;
+            downloadStatusLabel.Text = model.Installed
+                ? "Este modelo ya esta descargado. Aparece en /models."
+                : (model.Compatible
+                    ? "Compatible con tu hardware. Pulsa DESCARGAR para iniciar."
+                    : "Puede no caber en la VRAM disponible. Aun puedes intentarlo.");
         }
 
+        /// <summary>
+        /// Descarga el modelo elegido con scripts/Descargar-Modelo.ps1, que verifica
+        /// tamano y SHA-256 contra Hugging Face. El repo y el archivo vienen del
+        /// catalogo verificado: nunca se inventan rutas.
+        /// </summary>
         private async void DownloadSelectedModel()
         {
-            if (modelListBox.SelectedIndex < 0 || modelListBox.SelectedIndex >= availableModels.Count)
-                return;
+            if (modelListBox.SelectedIndex < 0 || modelListBox.SelectedIndex >= availableModels.Count) { return; }
 
             var model = availableModels[modelListBox.SelectedIndex];
+            if (string.IsNullOrEmpty(model.Repo) || string.IsNullOrEmpty(model.File)) { return; }
+
             downloadButton.Enabled = false;
             downloadButton.Text = "DESCARGANDO...";
             downloadStatusLabel.Text = "Iniciando descarga de " + model.Name + "...";
@@ -2750,40 +2752,15 @@ namespace Estalingrado.EcCli
 
             try
             {
-                // Usar el script Descargar-Modelo.ps1
                 string scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scripts", "Descargar-Modelo.ps1");
                 if (!File.Exists(scriptPath))
                 {
-                    downloadStatusLabel.Text = "Error: no se encontro el script de descarga.";
+                    downloadStatusLabel.Text = "Error: no se encontro scripts/Descargar-Modelo.ps1.";
                     downloadStatusLabel.ForeColor = EcTheme.Danger;
-                    downloadButton.Enabled = true;
-                    downloadButton.Text = "DESCARGAR MODELO SELECCIONADO";
                     return;
                 }
 
-                // Determinar repo y archivo desde models.json (simplificado)
-                // En una version completa se leerian del JSON
-                string repo = "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF";
-                string file = "qwen2.5-coder-7b-instruct-q3_k_m.gguf";
-
-                // Mapear IDs conocidos
-                var repoMap = new Dictionary<string, Tuple<string, string>>
-                {
-                    { "qwen2.5-coder-7b-instruct-q3_k_m", Tuple.Create("Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "qwen2.5-coder-7b-instruct-q3_k_m.gguf") },
-                    { "qwen2.5-coder-7b-instruct-q4_k_m", Tuple.Create("Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf") },
-                    { "qwensploit-v2-9b-cybersec-q4_k_m", Tuple.Create("xtools-at/Qwensploit-V2-9B-CyberSecurity-Qwen3.5-Q4_K_M", "xtools-at_Qwensploit-V2-9B-CyberSecurity-Qwen3.5-Q4_K_M.gguf") },
-                    { "qwensploit-v2-4b-cybersec-q4_k_m", Tuple.Create("Jackrong/Qwen3.5-4B-Claude-3xMerge-Jackrong-UNCENSORED-heretic", "Qwen3.5-4B-Claude-3xMerge-Jackrong-UNCENSORED-heretic.Q4_K_M.gguf") },
-                    { "qwen2.5-7b-instruct-abliterated-q4_k_m", Tuple.Create("Qwen/Qwen2.5-7B-Instruct-abliterated-GGUF", "Qwen2.5-7B-Instruct-abliterated.Q4_K_M.gguf") },
-                    { "ia27-atenea-omega-beta", Tuple.Create("nicotips27/IA27-Atenea-Omega-beta-GGUF", "IA27-Atenea-Omega-beta.gguf") }
-                };
-
-                if (repoMap.ContainsKey(model.Id))
-                {
-                    repo = repoMap[model.Id].Item1;
-                    file = repoMap[model.Id].Item2;
-                }
-
-                string args = string.Format("-Repo \"{0}\" -File \"{1}\"", repo, file);
+                string args = string.Format("-Repo \"{0}\" -File \"{1}\"", model.Repo, model.File);
                 string psArgs = string.Format("-NoProfile -ExecutionPolicy Bypass -File \"{0}\" {1}", scriptPath, args);
 
                 using (var process = new Process())
@@ -2798,24 +2775,18 @@ namespace Estalingrado.EcCli
                     process.StartInfo.StandardErrorEncoding = new UTF8Encoding(false);
                     process.StartInfo.CreateNoWindow = true;
 
-                    var output = new StringBuilder();
-                    process.OutputDataReceived += (s, e) =>
+                    process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     {
                         if (!string.IsNullOrEmpty(e.Data))
                         {
-                            output.AppendLine(e.Data);
-                            // Actualizar UI desde el hilo principal
-                            BeginInvoke(new Action(() =>
-                            {
-                                downloadStatusLabel.Text = e.Data;
-                            }));
+                            BeginInvoke(new Action(delegate { downloadStatusLabel.Text = e.Data; }));
                         }
                     };
-                    process.ErrorDataReceived += (s, e) =>
+                    process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     {
                         if (!string.IsNullOrEmpty(e.Data))
                         {
-                            BeginInvoke(new Action(() =>
+                            BeginInvoke(new Action(delegate
                             {
                                 downloadStatusLabel.ForeColor = EcTheme.Warning;
                                 downloadStatusLabel.Text = e.Data;
@@ -2826,18 +2797,21 @@ namespace Estalingrado.EcCli
                     process.Start();
                     process.BeginOutputReadLine();
                     process.BeginErrorReadLine();
-                    await Task.Run(() => process.WaitForExit());
+                    await Task.Run(delegate { process.WaitForExit(); });
 
                     if (process.ExitCode == 0)
                     {
                         downloadStatusLabel.Text = "Descarga completada: " + model.Name;
                         downloadStatusLabel.ForeColor = EcTheme.Success;
-                        // Refrescar catalogo de modelos
+                        model.Installed = true;
+                        model.Status = "[YA] Instalado";
+                        modelListBox.Invalidate();
+                        // El catalogo lee la carpeta models: al terminar ya aparece.
                         parentForm.QueueCommand("/models list");
                     }
                     else
                     {
-                        downloadStatusLabel.Text = "Error en la descarga (codigo " + process.ExitCode + "). Ver consola.";
+                        downloadStatusLabel.Text = "La descarga fallo (codigo " + process.ExitCode + ").";
                         downloadStatusLabel.ForeColor = EcTheme.Danger;
                     }
                 }
@@ -2850,27 +2824,28 @@ namespace Estalingrado.EcCli
             }
             finally
             {
-                downloadButton.Enabled = true;
+                downloadButton.Enabled = !model.Installed;
                 downloadButton.Text = "DESCARGAR MODELO SELECCIONADO";
             }
-        }
-
-        private class ModelInfo
+        }        private class ModelInfo
         {
             internal string Id;
             internal string Name;
+            internal string Repo;
             internal string File;
             internal string Context;
             internal string Parameters;
             internal string Quantization;
             internal string License;
+            internal int SizeMB;
             internal int EstimatedVRAM;
             internal bool Compatible;
+            internal bool Installed;
             internal string Status;
 
             public override string ToString()
             {
-                return string.Format("{0}  [{1}]  {2}", Name, Status, Parameters);
+                return string.Format("{0}  {1}  {2} {3}", Name, Status, Quantization, Parameters);
             }
         }
     }

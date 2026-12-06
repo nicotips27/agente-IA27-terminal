@@ -520,6 +520,17 @@ Assert-Contains $guiSource 'modelListBox' 'El dialogo de configuracion lista mod
 Assert-Contains $guiSource 'DownloadSelectedModel' 'El dialogo permite descargar modelos'
 Assert-Contains $guiSource 'GetAvailableVRAM' 'El dialogo detecta VRAM disponible'
 Assert-Contains $guiSource 'EstimateVRAM' 'El dialogo estima VRAM requerida por modelo'
+Assert-Contains $guiSource 'model-catalog.json' 'El catalogo de modelos se lee de config/model-catalog.json'
+Assert-Contains $guiSource 'EstimateVRAM(int sizeMB)' 'La VRAM se estima desde el tamano real del archivo'
+Assert-True (-not $guiSource.Contains('repoMap')) 'La descarga no usa repositorios inventados'
+Assert-True (-not $guiSource.Contains('Qwen/Qwen2.5-Coder-7B-Instruct-GGUF"')) 'La descarga no hardcodea un repo por defecto'
+Assert-True (Test-Path -LiteralPath (Join-Path $root 'config/model-catalog.json')) 'Existe el catalogo de modelos descargables'
+$catalogText = Get-Content -LiteralPath (Join-Path $root 'config/model-catalog.json') -Raw -Encoding UTF8
+$catalogJson = $catalogText | ConvertFrom-Json
+Assert-True (@($catalogJson.models).Count -ge 5) 'El catalogo tiene al menos 5 modelos descargables'
+$catalogBroken = @($catalogJson.models | Where-Object { -not $_.repo -or -not $_.file -or $_.sizeMB -le 0 })
+Assert-True ($catalogBroken.Count -eq 0) 'Todo modelo del catalogo tiene repo, archivo y tamano'
+Assert-True (@($catalogJson.models | Where-Object { $_.repo -like 'Qwen/*' }).Count -eq @($catalogJson.models).Count) 'Los repos del catalogo son los verificados de Hugging Face'
 Assert-True (Test-Path -LiteralPath (Join-Path $root 'notificacion/Notificaciones 1.wav')) 'El sonido original de respuesta esta disponible'
 Assert-True (Test-Path -LiteralPath (Join-Path $root 'notificacion/Notificaciones error.wav')) 'El sonido original de error esta disponible'
 Assert-True (Test-Path -LiteralPath (Join-Path $root 'assets/logo.jpg')) 'La GUI incluye el logo corporativo'
