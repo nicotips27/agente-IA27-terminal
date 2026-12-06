@@ -1,0 +1,7 @@
+# Normaliza texto a LF en el repositorio; los recursos conservan sus bytes.
+* text=auto eol=lf
+*.wav binary
+*.jpg binary
+*.png binary
+*.ico binary
+*.exe binary

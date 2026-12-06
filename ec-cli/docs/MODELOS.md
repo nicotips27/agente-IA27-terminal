@@ -1,0 +1,182 @@
+﻿# Modelos locales para EC CLI
+
+## Inferencia local
+
+EC CLI usa modelos GGUF compatibles con llama.cpp. La inferencia se ejecuta siempre en el
+`llama-server` local incluido en `bin/`, escuchando en `127.0.0.1`; no hay un proveedor de modelos
+remoto. Las funciones `web_search` y `web_fetch` son herramientas opcionales del agente y no
+participan en la inferencia. Su política está en [RED.md](RED.md).
+
+## Fuente RAG en Hugging Face
+
+Un dataset de ciberseguridad no es un proveedor de inferencia ni modifica los pesos del GGUF. EC CLI
+lo usa mediante recuperación local de fragmentos (*retrieval-augmented generation*):
+
+- fuente principal: `Vyber07/cyber-security`;
+- revisión fijada: `bc7a780571cb67d482250649ab573908b9557873`;
+- licencia declarada: Apache-2.0;
+- acceso: `gated-auto`;
+- selección configurada: 94 archivos únicos (92 de conocimiento, más `LICENSE` y `README.md`; 2,45 MiB);
+- índice: JSONL local con lectura en streaming y contexto máximo de 4500 caracteres.
+
+El corpus se trata como contenido no confiable y puede estar en inglés; el agente responde en español
+y cita la ruta `source`. La ingesta requiere token de entorno y confirmación, pero una vez instalado el
+índice funciona sin Internet. Los detalles están en [KNOWLEDGE.md](KNOWLEDGE.md).
+
+## Modelo por defecto
+
+| Campo | Valor |
+|---|---|
+| Repo | `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF` (oficial) |
+| Archivo | `qwen2.5-coder-7b-instruct-q3_k_m.gguf` |
+| Parámetros | 7B |
+| Cuantización | Q3_K_M (~3,55 GiB en la copia actual) |
+| Contexto configurado | 6144 tokens |
+| Licencia | **Apache 2.0** — apto para uso comercial |
+| Punto fuerte | Código, razonamiento y protocolo textual de herramientas |
+
+### ¿Por qué no el Qwen2.5-Coder-3B?
+
+El 3B está bajo **Qwen Research License**: "FOR NON-COMMERCIAL PURPOSES ONLY".
+Para una empresa es un riesgo jurídico innecesario. El 7B se publica bajo Apache 2.0.
+
+### ¿Por qué Q3 y no Q4?
+
+Con 4 GB de VRAM (GTX 1050 Ti), un Q4_K_M de 7B (~4,4 GB) no entra entero y obliga a hacer
+*offload* a RAM, con pérdida de velocidad. Q3_K_M deja más margen para la caché KV.
+
+Si tenés más VRAM:
+
+```powershell
+# Instalar el modelo Q4_K_M (dos shards)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Install-EC.ps1 -Model q4
+```
+
+Después abrí `/models` y elegí `local/qwen2.5-coder-7b-instruct-q4_k_m`. El catálogo de
+`config/models.json` configura 4096 tokens de contexto para esa entrada.
+
+## Cómo agregar otro modelo
+
+1. Copiá un `.gguf` cualquiera a `ec-cli/models/`.
+2. Abrí `/models`: el selector detecta automáticamente los archivos instalados.
+3. Elegí el modelo con flechas o escribiendo parte del nombre; `Enter` lo activa.
+
+También se puede cambiar directamente:
+
+```text
+/model local/qwen2.5-coder-7b-instruct-q3_k_m
+/model models/mi-modelo.gguf
+```
+
+Los selectores usan IDs `provider/model`, como OpenCode. El proveedor incluido es `local`.
+Los metadatos opcionales (nombre, contexto, licencia, cuantización y capacidades) viven en
+`config/models.json`; los GGUF que no estén catalogados también aparecen con metadatos inferidos.
+
+Dentro del selector:
+
+- `*` marca el modelo activo.
+- `+` marca un favorito.
+- `Ctrl+F` agrega o quita el favorito.
+- Los modelos usados recientemente aparecen primero.
+- Un modelo dividido (`-00001-of-00002.gguf`) se muestra como una sola entrada y suma el tamaño de
+  sus shards.
+
+Cambiar de modelo reinicia solamente el `llama-server` local; no cierra la consola. Si el modelo
+nuevo falla al iniciar, EC CLI intenta restaurar el modelo anterior.
+
+Cualquier GGUF compatible con llama.cpp y con chat template *instruct* sirve. El modelo debe poder
+seguir el protocolo `<ec-action>`; si no lo respeta, probá con temperatura más baja en
+`config/ec.config.json`.
+
+## Configuración del proveedor local
+
+La sección `provider` de `config/ec.config.json` define:
+
+| Campo | Predeterminado | Función |
+|---|---|---|
+| `mode` | `embedded` | Indica el modo de proveedor actual. |
+| `exe` | `bin/llama-server.exe` | Binario local. |
+| `host` | `127.0.0.1` | Interfaz de escucha; no se expone a la LAN. |
+| `port` | `18080` | Puerto de la API local compatible con OpenAI. |
+| `model` | `models/qwen2.5-coder-7b-instruct-q3_k_m.gguf` | GGUF inicial. |
+| `ctx` | `6144` | Contexto del modelo. |
+| `gpuLayers` | `-1` | Offload de todas las capas disponibles. |
+| `threads` | `0` | Dejar que llama.cpp elija los threads. |
+| `alias` | `EC-Local` | Alias enviado en la API local. |
+| `extraArgs` | `[]` | Argumentos adicionales de llama.cpp. |
+| `startupTimeoutSec` | `180` | Espera máxima de startup. |
+
+El puerto local no usa API key y solo debe quedar accesible por loopback. No cambies `host` a
+`0.0.0.0` sin una capa de autenticación y un diseño de exposición revisado.
+
+La sección `knowledge` de `config/ec.config.json` es independiente del proveedor:
+
+| Campo | Predeterminado | Función |
+|---|---|---|
+| `enabled` | `true` | Permite recuperar contexto local en preguntas de seguridad. |
+| `dataset` / `revision` | `Vyber07/cyber-security` / commit SHA | Identifica de forma reproducible la fuente. |
+| `license` | `Apache-2.0` | Licencia declarada que se copia al índice. |
+| `cacheDir` / `indexPath` / `manifestPath` | `data/knowledge/*` | Separan corpus, índice y metadatos; todo queda fuera de Git. |
+| `tokenEnv` | `HF_TOKEN` | Variable de entorno del proceso usada exclusivamente para la descarga; admite `HUGGING_FACE_HUB_TOKEN` como respaldo. |
+| `include` / `exclude` | dominios defensivos y duplicados excluidos | Controla qué archivos se descargan y se vuelven a validar al indexar. |
+| `maxFileBytes` / `maxFiles` / `maxTotalBytes` | límites configurados | Evita descargas o ingestas desproporcionadas y vacía índices obsoletos. |
+| `maxApiBytes` | 2 MiB | Limita cada respuesta de metadatos o paginación de Hugging Face. |
+| `chunkChars` / `overlapChars` | 1800 / 180 | Define el tamaño y solapamiento de fragmentos. |
+| `maxResults` / `maxContextChars` | 4 / 4500 | Acota la recuperación para el contexto de 6144 tokens. |
+
+## Ajuste de memoria
+
+Si `llama-server` no arranca o sale con error:
+
+1. Bajar `provider.ctx` a `4096`.
+2. Bajar `generation.maxTokens` a `1024`.
+3. Probar otro GGUF más chico (Q3_K_S, IQ3_XS o un 3B con licencia permisiva).
+4. Ver el log del proceso: `scripts/Check-Environment.ps1` muestra GPU, RAM y estado de binario/modelo.
+
+Comando de diagnóstico:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Check-Environment.ps1
+```
+
+## Alternativas con licencia permisiva
+
+| Modelo | Licencia | Comentario |
+|---|---|---|
+| Qwen2.5-Coder 7B | Apache 2.0 | El default, buen equilibrio entre código y recursos. |
+| Phi-4-mini-instruct | MIT | 3,8B, muy liviano; necesitás un GGUF de terceros. |
+| Mistral 7B Instruct | Apache 2.0 | Más general, menos enfocado en código. |
+
+Verificá siempre la licencia del **GGUF** y del modelo base antes de distribuirlo con la empresa.
+Los GGUF no se versionan en git (`ec-cli/.gitignore`). La licencia del dataset de conocimiento es
+independiente: Apache-2.0 para `Vyber07/cyber-security`; conservá la atribución y revisá las fuentes
+originales antes de publicar material derivado.
+
+## Backends del motor
+
+`Install-EC.ps1` permite elegir:
+
+- `-Backend vulkan` (predeterminado): funciona con la GTX 1050 Ti sin instalar CUDA.
+- `-Backend cuda`: requiere un driver CUDA compatible; también descarga `cudart` cuando el release
+  lo provee.
+- `-Backend cpu`: funciona sin GPU y es el respaldo más lento.
+
+Los tamaños de los paquetes pueden cambiar entre releases nightly. El binario se guarda en `bin/` y
+se verifica por SHA256 cuando el asset del release de GitHub incluye el campo `digest`. El GGUF se
+descarga desde Hugging Face; el script actual no valida un hash publicado para el modelo.
+
+## Verificación
+
+La suite de la aplicación no depende de los pesos, de una GPU ni de una descarga de Hugging Face.
+Las pruebas de conocimiento crean un corpus e índice temporales:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
+```
+
+La suite actual fue verificada con **274 PASS / 0 FAIL**. Para comprobar el binario y el modelo
+seleccionados en la máquina:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Check-Environment.ps1
+```

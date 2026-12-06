@@ -1,0 +1,224 @@
+{
+  "brand": {
+    "name": "EC CLI",
+    "company": "Estalingrado Corp",
+    "tagline": "Agente local de codigo y seguridad",
+    "url": "https://estalingradocorp.com.ar/",
+    "version": "0.2.0",
+    "prompt": "EC",
+    "terminal": "IA27 TERMINAL"
+  },
+  "provider": {
+    "mode": "embedded",
+    "exe": "bin/llama-server.exe",
+    "host": "127.0.0.1",
+    "port": 18080,
+    "model": "models/qwen2.5-coder-7b-instruct-q3_k_m.gguf",
+    "ctx": 6144,
+    "gpuLayers": -1,
+    "threads": 0,
+    "alias": "EC-Local",
+    "extraArgs": [],
+    "startupTimeoutSec": 180
+  },
+  "generation": {
+    "temperature": 0.2,
+    "topP": 0.9,
+    "maxTokens": 2048,
+    "requestTimeoutSec": 600,
+    "maxToolRounds": 8
+  },
+  "security": {
+    "confirmWrites": true,
+    "confirmCommands": true,
+    "allowActiveScan": true,
+    "allowPublicTargets": false,
+    "allowedNetworks": [
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+      "192.168.0.0/16",
+      "172.16.0.0/12",
+      "169.254.0.0/16"
+    ],
+    "allowedCommands": [
+      "git", "dotnet", "node", "npm", "npx", "python", "py",
+      "rg", "findstr", "nslookup", "ping", "tracert", "nmap",
+      "powershell", "pwsh"
+    ],
+    "deniedCommandPatterns": [
+      "(?i)(rm\\s+-rf|del\\s+/f|format\\s|shutdown|taskkill|Remove-Item\\s+-Recurse|Stop-Computer|Invoke-Expression|\\biex\\b|Set-ExecutionPolicy|reg\\s+delete)"
+    ],
+    "commandTimeoutSec": 60,
+    "scanTimeoutSec": 180,
+    "auditLog": "data/audit.log",
+    "sessionDir": "data/sessions"
+  },
+  "web": {
+    "enabled": true,
+    "confirmRequests": true,
+    "searchProvider": "duckduckgo",
+    "requestTimeoutSec": 20,
+    "maxResponseBytes": 262144,
+    "maxModelChars": 50000,
+    "maxResults": 8,
+    "allowHttp": false,
+    "allowPrivateNetworks": false,
+    "allowedPorts": [443],
+    "userAgent": "EC-CLI/0.2 local-security-console",
+    "statusUrl": "https://www.cloudflare.com/cdn-cgi/trace",
+    "statusTimeoutSec": 5,
+    "braveApiKeyEnv": "BRAVE_SEARCH_API_KEY",
+    "searxngEndpoint": ""
+  },
+  "knowledge": {
+    "enabled": true,
+    "dataset": "Vyber07/cyber-security",
+    "revision": "bc7a780571cb67d482250649ab573908b9557873",
+    "license": "Apache-2.0",
+    "source": "bucket:nicotips27/cyber-security-bucket",
+    "cacheDir": "data/knowledge/cache",
+    "indexPath": "data/knowledge/index.jsonl",
+    "manifestPath": "data/knowledge/manifest.json",
+    "tokenEnv": "HF_TOKEN",
+    "include": [
+      "LICENSE",
+      "README.md",
+      "cybersecurity-knowledge-expansion/*.json",
+      "cybersecurity-knowledge-expansion/*.jsonl",
+      "api-security/*.json",
+      "ai-security/*.json",
+      "blue-team/*.json",
+      "cloud-security/cloud-attack-defense-complete.json",
+      "compliance/*.json",
+      "container-security/*.json",
+      "cryptography/*.json",
+      "defensive-security/*.json",
+      "devsecops/*.json",
+      "digital-forensics/*.json",
+      "identity-access-management/*.json",
+      "network-security/*.json",
+      "phishing/*.json",
+      "ransomware/*.json",
+      "supply-chain-security/*.json",
+      "security-code/security-code__real_secure_coding_expansion.jsonl",
+      "vulnerability-intelligence/cve-instruction-dataset*.json",
+      "vulnerability-intelligence/mitre-attack-*.json",
+      "vulnerability-intelligence/nvd-realtime-cves*.json",
+      "web-security/*.json",
+      "blue-team-defense.json",
+      "cloud-container-security.json",
+      "compliance-governance-risk.json",
+      "core-security-concepts.json",
+      "cryptography-pki.json",
+      "dependency-cicd-security.json",
+      "devsecops-secure-coding.json",
+      "identity-access-security.json",
+      "incident-response-forensics.json",
+      "malware-analysis-defense.json",
+      "mobile-iot-ot-security.json",
+      "network-security.json",
+      "owasp-top10-testing.json",
+      "phishing-social-engineering-defense.json",
+      "red-team-authorized-testing.json",
+      "secure-development.json",
+      "soc-siem-detection.json",
+      "threat-intelligence-mitre.json",
+      "vulnerability-management.json",
+      "web-api-security.json"
+    ],
+    "exclude": [
+      "*__dup1*",
+      "*aws_pdf_chunks*",
+      "*code_train*",
+      "*Cybersecurity-ShareGPT*",
+      "*cybersec_master*",
+      "*malware-instruction*",
+      "*mitre-attack-instruction-dataset*",
+      "*repo-fix*",
+      "*repo-vul*",
+      "*.csv",
+      "*.tar.gz",
+      "red-team/*",
+      "offensive-security/*"
+    ],
+    "maxFileBytes": 8388608,
+    "maxFiles": 120,
+    "maxTotalBytes": 67108864,
+    "maxApiBytes": 2097152,
+    "chunkChars": 1800,
+    "overlapChars": 180,
+    "maxResults": 4,
+    "maxContextChars": 4500,
+    "queryPatterns": [
+      "(?i)\\b(seguridad|ciberseguridad|cyber|ciber)\\b",
+      "(?i)\\b(vulnerab\\w*|exploit\\w*|malware|ransomware|phishing|spoofing|ddos|botnet|rootkit|trojan|exfiltration)\\b",
+      "(?i)\\b(xss|csrf|ssrf|xxe|sqli|sql injection|rce|lfi|idor|oauth|oidc|saml|jwt|mfa|2fa)\\b",
+      "(?i)\\b(owasp|mitre|nist|cve-\\d+|cwe-\\d+|soc|siem|ids|ips)\\b",
+      "(?i)\\b(iam|zero trust|hardening|incident response|threat hunting|threat model|threat intelligence|penetration test|pentest|red team|blue team|secure coding|devsecops)\\b",
+      "(?i)\\b(password|contrase\\w*|credential\\w*|firewall|api security|cloud security)\\b"
+    ]
+  },
+  "ui": {
+    "stateFile": "data/ui-state.json",
+    "recentLimit": 10
+  },
+  "workspace": {
+    "roots": [".."],
+    "writeDenyPatterns": [
+      "(^|[\\\\/])\\.git([\\\\/]|$)",
+      "(^|[\\\\/])ec-cli[\\\\/]bin([\\\\/]|$)",
+      "(^|[\\\\/])ec-cli[\\\\/]models([\\\\/]|$)",
+      "(^|[\\\\/])ec-cli[\\\\/]data([\\\\/]|$)",
+      "(?i)(^|[\\\\/])\\.env([\\\\/]|$)",
+      "(?i)\\.(key|pfx|pem|p12|pfx)$"
+    ],
+    "readDenyPatterns": [
+      "(^|[\\\\/])\\.git([\\\\/]|$)",
+      "(^|[\\\\/])ec-cli[\\\\/]bin([\\\\/]|$)",
+      "(^|[\\\\/])ec-cli[\\\\/]models([\\\\/]|$)",
+      "(?i)(^|[\\\\/])\\.env([\\\\/]|$)",
+      "(?i)(id_rsa|id_ed25519|\\.pfx|\\.pem|\\.p12)$"
+    ],
+    "maxReadBytes": 262144
+  },
+  "permissions": {
+    "rules": []
+  },
+  "instructions": {
+    "enabled": true,
+    "files": [],
+    "globs": [],
+    "maxChars": 20000
+  },
+  "commands": {
+    "enabled": true,
+    "directory": ".ec/commands"
+  },
+  "skills": {
+    "enabled": true,
+    "directory": ".ec/skills",
+    "maxChars": 50000
+  },
+  "compaction": {
+    "auto": true,
+    "threshold": 0.8,
+    "keepChars": 12000
+  },
+  "snapshots": {
+    "enabled": true,
+    "directory": "data/snapshots",
+    "maxFileBytes": 1048576
+  },
+  "subagents": {
+    "enabled": true,
+    "maxDepth": 1
+  },
+  "theme": {
+    "primary": "Cyan",
+    "secondary": "Green",
+    "warning": "Yellow",
+    "error": "Red",
+    "muted": "DarkGray"
+  },
+  "defaultAgent": "code"
+}

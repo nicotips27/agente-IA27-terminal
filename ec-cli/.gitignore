@@ -1,0 +1,13 @@
+bin/
+models/
+data/
+*.zip
+*.gguf
+*.log
+__pycache__/
+*.pyc
+
+# Artefactos del lanzador (se regeneran con scripts/Build-Launcher.ps1)
+EC.exe
+EC.GUI.exe
+src/launcher/ec.ico

@@ -1,0 +1,660 @@
+# EC.UI.psm1 - Selectores de ruta/modelo y barra de contexto.
+# Codigo ASCII para compatibilidad con Windows PowerShell 5.1.
+
+function Get-ECUiStatePath {
+    $override = Get-ECRuntime 'UiStatePath'
+    if ($override) { return (Resolve-ECPath $override (Get-ECRoot)) }
+
+    $config = Get-ECConfig
+    $configured = if ($config.ui -and $config.ui.stateFile) { [string]$config.ui.stateFile } else { 'data/ui-state.json' }
+    return (Resolve-ECPath $configured)
+}
+
+function Get-ECUiRecentLimit {
+    $config = Get-ECConfig
+    if ($config.ui -and [int]$config.ui.recentLimit -gt 0) { return [int]$config.ui.recentLimit }
+    return 10
+}
+
+function Get-ECUiState {
+    $state = [pscustomobject]@{
+        version          = 1
+        recentWorkspaces = @()
+        recentModels     = @()
+        favoriteModels   = @()
+    }
+
+    $path = Get-ECUiStatePath
+    if (-not (Test-Path -LiteralPath $path)) { return $state }
+
+    try {
+        $loaded = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($loaded.version) { $state.version = [int]$loaded.version }
+        if ($loaded.recentWorkspaces) { $state.recentWorkspaces = @($loaded.recentWorkspaces) }
+        if ($loaded.recentModels) { $state.recentModels = @($loaded.recentModels) }
+        if ($loaded.favoriteModels) { $state.favoriteModels = @($loaded.favoriteModels) }
+    }
+    catch { }
+    return $state
+}
+
+function Save-ECUiState {
+    param(
+        [object]$State,
+        [string]$Path = ''
+    )
+
+    if (-not $Path) { $Path = Get-ECUiStatePath }
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $json = $State | ConvertTo-Json -Depth 10
+    [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
+    return $Path
+}
+
+function Resolve-ECWorkspacePath {
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) { throw 'La ruta del workspace esta vacia.' }
+    $value = $Path.Trim()
+    if ($value.Length -ge 2) {
+        $first = $value.Substring(0, 1)
+        $last = $value.Substring($value.Length - 1, 1)
+        if (($first -eq '"' -and $last -eq '"') -or ($first -eq "'" -and $last -eq "'")) {
+            $value = $value.Substring(1, $value.Length - 2)
+        }
+    }
+    if ($value -eq '~') { $value = $HOME }
+    elseif ($value.StartsWith('~\', [StringComparison]::Ordinal)) {
+        $value = Join-Path $HOME $value.Substring(2)
+    }
+
+    if ([System.IO.Path]::IsPathRooted($value)) {
+        return [System.IO.Path]::GetFullPath($value)
+    }
+    return [System.IO.Path]::GetFullPath((Join-Path (Get-ECWorkspaceRoot) $value))
+}
+
+function Set-ECWorkspace {
+    param([string]$Path)
+
+    $full = Resolve-ECWorkspacePath $Path
+    if (-not (Test-Path -LiteralPath $full -PathType Container)) {
+        throw "El workspace no existe o no es un directorio: $full"
+    }
+
+    Set-ECRuntime @{ Workspace = $full }
+    Add-ECRecentWorkspace -Path $full
+    Write-ECAudit -Action 'workspace.change' -Target $full -Decision 'allow' -Details 'Contexto de trabajo actualizado.'
+    return $full
+}
+
+function Add-ECRecentWorkspace {
+    param([string]$Path)
+
+    $full = Resolve-ECWorkspacePath $Path
+    $state = Get-ECUiState
+    $items = @($state.recentWorkspaces | Where-Object { [string]$_.path -ine $full })
+    $new = [pscustomobject]@{
+        path     = $full
+        lastUsed = (Get-Date).ToString('o')
+    }
+    $combined = @($new) + $items
+    $state.recentWorkspaces = @($combined | Select-Object -First (Get-ECUiRecentLimit))
+    Save-ECUiState -State $state | Out-Null
+    return $full
+}
+
+function Get-ECRecentWorkspaces {
+    return @((Get-ECUiState).recentWorkspaces)
+}
+
+function Add-ECRecentModel {
+    param([string]$Id)
+
+    if ([string]::IsNullOrWhiteSpace($Id)) { return }
+    $state = Get-ECUiState
+    $items = @($state.recentModels | Where-Object { [string]$_.id -ine $Id })
+    $new = [pscustomobject]@{
+        id       = $Id
+        lastUsed = (Get-Date).ToString('o')
+    }
+    $combined = @($new) + $items
+    $state.recentModels = @($combined | Select-Object -First (Get-ECUiRecentLimit))
+    Save-ECUiState -State $state | Out-Null
+}
+
+function Toggle-ECFavoriteModel {
+    param([string]$Id)
+
+    if ([string]::IsNullOrWhiteSpace($Id)) { return $false }
+    $state = Get-ECUiState
+    $items = @($state.favoriteModels)
+    $exists = @($items | Where-Object { [string]$_ -ieq $Id }).Count -gt 0
+    if ($exists) {
+        $state.favoriteModels = @($items | Where-Object { [string]$_ -ine $Id })
+        Save-ECUiState -State $state | Out-Null
+        return $false
+    }
+
+    $state.favoriteModels = @($items) + @($Id)
+    Save-ECUiState -State $state | Out-Null
+    return $true
+}
+
+function Get-ECModelCatalog {
+    param([object]$Config = (Get-ECConfig))
+
+    $catalogPath = Join-Path (Get-ECRoot) 'config/models.json'
+    $catalog = $null
+    if (Test-Path -LiteralPath $catalogPath) {
+        try { $catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+        catch { throw "No se pudo leer config/models.json: $($_.Exception.Message)" }
+    }
+
+    $modelRoot = Resolve-ECPath 'models'
+    $files = @()
+    if (Test-Path -LiteralPath $modelRoot) {
+        $files = @(Get-ChildItem -LiteralPath $modelRoot -Filter '*.gguf' -File -Recurse -ErrorAction SilentlyContinue)
+    }
+
+    $state = Get-ECUiState
+    $favoriteIds = @($state.favoriteModels)
+    $recentIds = @($state.recentModels | ForEach-Object { [string]$_.id })
+    $currentFull = Resolve-ECPath ([string]$Config.provider.model)
+    $entries = @()
+
+    foreach ($file in $files) {
+        $shardMatch = [regex]::Match($file.Name, '-(\d{5})-of-(\d{5})\.gguf$')
+        if ($shardMatch.Success -and [int]$shardMatch.Groups[1].Value -gt 1) { continue }
+
+        $sizeBytes = [int64]$file.Length
+        if ($shardMatch.Success) {
+            $shardPrefix = [regex]::Replace($file.Name, '-\d{5}-of-\d{5}\.gguf$', '')
+            $shardGroup = @($files | Where-Object { $_.Name.StartsWith($shardPrefix + '-', [StringComparison]::OrdinalIgnoreCase) -and $_.Name -match '-\d{5}-of-\d{5}\.gguf$' })
+            if ($shardGroup.Count -gt 0) {
+                $sizeBytes = [int64](($shardGroup | Measure-Object -Property Length -Sum).Sum)
+            }
+        }
+
+        $providerId = 'local'
+        $providerName = 'EC Local (llama.cpp)'
+        $modelId = [regex]::Replace($file.BaseName, '-\d{5}-of-\d{5}$', '')
+        $name = $modelId
+        $context = [int]$Config.provider.ctx
+        $license = 'Revisar'
+        $quantization = ''
+        $parameters = ''
+        $tools = $true
+        $input = @('text')
+        $output = @('text')
+
+        if ($catalog -and $catalog.providers) {
+            foreach ($providerProperty in @($catalog.providers.PSObject.Properties)) {
+                $provider = $providerProperty.Value
+                if (-not $provider.models) { continue }
+                foreach ($modelProperty in @($provider.models.PSObject.Properties)) {
+                    $meta = $modelProperty.Value
+                    $metaFile = if ($meta.file) { Resolve-ECPath ([string]$meta.file) } else { '' }
+                    if (-not $metaFile -or -not ([System.IO.Path]::GetFileName($metaFile) -ieq $file.Name)) { continue }
+
+                    $providerId = $providerProperty.Name
+                    $providerName = if ($provider.name) { [string]$provider.name } else { $providerId }
+                    $modelId = $modelProperty.Name
+                    $name = if ($meta.name) { [string]$meta.name } else { $modelId }
+                    if ($meta.context) { $context = [int]$meta.context }
+                    if ($meta.license) { $license = [string]$meta.license }
+                    if ($meta.quantization) { $quantization = [string]$meta.quantization }
+                    if ($meta.parameters) { $parameters = [string]$meta.parameters }
+                    if ($null -ne $meta.tools) { $tools = [bool]$meta.tools }
+                    if ($meta.input) { $input = @($meta.input) }
+                    if ($meta.output) { $output = @($meta.output) }
+                    break
+                }
+                if ($providerId -ne 'local' -or $providerName -ne 'EC Local (llama.cpp)') { break }
+            }
+        }
+
+        $relative = $file.FullName
+        $prefix = $modelRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+        if ($relative.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $relative = $relative.Substring($prefix.Length)
+        }
+        $modelPath = 'models/' + $relative.Replace('\', '/')
+        $id = $providerId + '/' + $modelId
+        $contextLabel = if ($context -ge 1000) { ('{0:N0}K' -f ($context / 1000)) } else { [string]$context }
+        $sizeLabel = ('{0:N2} GB' -f ($sizeBytes / 1GB))
+
+        $entries += [pscustomobject]@{
+            Id          = $id
+            ProviderId  = $providerId
+            ProviderName = $providerName
+            ModelId     = $modelId
+            Name        = $name
+            Path        = $modelPath
+            FullPath    = $file.FullName
+            Size        = $sizeBytes
+            SizeLabel   = $sizeLabel
+            Context     = $context
+            ContextLabel = $contextLabel
+            License     = $license
+            Quantization = $quantization
+            Parameters  = $parameters
+            Tools       = $tools
+            Input       = @($input)
+            Output      = @($output)
+            Current     = ($file.FullName.Equals($currentFull, [StringComparison]::OrdinalIgnoreCase))
+            Favorite    = (@($favoriteIds | Where-Object { [string]$_ -ieq $id }).Count -gt 0)
+            Recent      = (@($recentIds | Where-Object { [string]$_ -ieq $id }).Count -gt 0)
+        }
+    }
+
+    return @($entries | Sort-Object ProviderName, Name, ModelId)
+}
+
+function Get-ECActiveModel {
+    param(
+        [object]$Config = (Get-ECConfig),
+        [object[]]$Catalog = $null
+    )
+
+    if ($null -eq $Catalog) { $Catalog = @(Get-ECModelCatalog -Config $Config) }
+    $current = Resolve-ECPath ([string]$Config.provider.model)
+    $match = @($Catalog | Where-Object { $_.FullPath.Equals($current, [StringComparison]::OrdinalIgnoreCase) })
+    if ($match.Count -gt 0) { return $match[0] }
+
+    $fileName = [System.IO.Path]::GetFileName($current)
+    $match = @($Catalog | Where-Object { [System.IO.Path]::GetFileName($_.FullPath) -ieq $fileName })
+    if ($match.Count -gt 0) { return $match[0] }
+    return $null
+}
+
+function Resolve-ECModelSelection {
+    param(
+        [string]$Selection,
+        [object]$Config = (Get-ECConfig),
+        [object[]]$Catalog = $null
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Selection)) { return $null }
+    if ($null -eq $Catalog) { $Catalog = @(Get-ECModelCatalog -Config $Config) }
+    $value = $Selection.Trim()
+
+    $match = @($Catalog | Where-Object { $_.Id -ieq $value })
+    if ($match.Count -gt 0) { return $match[0] }
+
+    $match = @($Catalog | Where-Object { $_.ModelId -ieq $value })
+    if ($match.Count -eq 1) { return $match[0] }
+
+    $resolved = Resolve-ECPath $value
+    $match = @($Catalog | Where-Object { $_.FullPath.Equals($resolved, [StringComparison]::OrdinalIgnoreCase) })
+    if ($match.Count -gt 0) { return $match[0] }
+
+    $fileName = [System.IO.Path]::GetFileName($resolved)
+    $match = @($Catalog | Where-Object { [System.IO.Path]::GetFileName($_.FullPath) -ieq $fileName })
+    if ($match.Count -eq 1) { return $match[0] }
+    return $null
+}
+
+function Get-ECModelOptions {
+    param([object]$Config = (Get-ECConfig))
+
+    $catalog = @(Get-ECModelCatalog -Config $Config)
+    $state = Get-ECUiState
+    $favoriteIds = @($state.favoriteModels)
+    $recentIds = @($state.recentModels | ForEach-Object { [string]$_.id })
+    $options = New-Object System.Collections.ArrayList
+
+    function Add-ECModelOption {
+        param([object]$Model, [string]$Group)
+        if (-not $Model) { return }
+        $marker = if ($Model.Current) { '*' } elseif ($Model.Favorite) { '+' } else { ' ' }
+        [void]$options.Add([pscustomobject]@{
+            Value      = $Model
+            Label      = $Model.Name
+            Description = ('{0} | {1} | {2} ctx | {3}' -f $Model.Id, $Model.SizeLabel, $Model.ContextLabel, $Model.License)
+            Group      = $Group
+            Marker     = $marker
+            SearchText = ($Model.Name + ' ' + $Model.Id + ' ' + $Model.ProviderName + ' ' + $Model.License)
+        })
+    }
+
+    foreach ($id in $favoriteIds) {
+        $model = @($catalog | Where-Object { $_.Id -ieq $id }) | Select-Object -First 1
+        Add-ECModelOption -Model $model -Group 'Favoritos'
+    }
+    foreach ($id in $recentIds) {
+        if (@($favoriteIds | Where-Object { [string]$_ -ieq $id }).Count -gt 0) { continue }
+        $model = @($catalog | Where-Object { $_.Id -ieq $id }) | Select-Object -First 1
+        Add-ECModelOption -Model $model -Group 'Recientes'
+    }
+    foreach ($model in @($catalog | Sort-Object ProviderName, Name, ModelId)) {
+        if (@($favoriteIds | Where-Object { [string]$_ -ieq $model.Id }).Count -gt 0) { continue }
+        if (@($recentIds | Where-Object { [string]$_ -ieq $model.Id }).Count -gt 0) { continue }
+        Add-ECModelOption -Model $model -Group $model.ProviderName
+    }
+
+    return @($options)
+}
+
+function Set-ECActiveModel {
+    param(
+        [object]$Model,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    if (-not $Model) { throw 'Modelo no encontrado.' }
+    $oldPath = [string]$Config.provider.model
+    $oldContext = [int]$Config.provider.ctx
+
+    try {
+        $Config.provider.model = [string]$Model.Path
+        if ([int]$Model.Context -gt 0) { $Config.provider.ctx = [int]$Model.Context }
+        $status = Set-ECProviderModel -ModelPath ([string]$Model.Path) -Config $Config
+    }
+    catch {
+        $Config.provider.model = $oldPath
+        $Config.provider.ctx = $oldContext
+        try {
+            if ($oldPath) { Start-ECProvider -Config $Config -ModelPath $oldPath | Out-Null }
+        }
+        catch { }
+        throw
+    }
+
+    Add-ECRecentModel -Id ([string]$Model.Id)
+    Set-ECRuntime @{ ModelId = [string]$Model.Id }
+    Write-ECAudit -Action 'model.change' -Target ([string]$Model.Id) -Decision 'allow' -Details ([string]$Model.Path)
+    return [pscustomobject]@{
+        Status = $status
+        Model  = $Model
+    }
+}
+
+function Select-ECMenuItem {
+    param(
+        [object[]]$Items,
+        [string]$Title = 'Seleccionar',
+        [scriptblock]$RefreshItems = $null,
+        [scriptblock]$OnToggleFavorite = $null,
+        [int]$MaxVisible = 10
+    )
+
+    if ($null -eq $Items -or $Items.Count -eq 0) { return $null }
+    $handler = Get-ECRuntime 'SelectionHandler'
+    if ($handler) {
+        return (& $handler $Title $Items)
+    }
+    if ([Console]::IsInputRedirected) {
+        Write-ECColor $Title 'Cyan'
+        $index = 1
+        foreach ($item in $Items) {
+            Write-ECColor ('  {0,2}. {1} {2}' -f $index, $item.Marker, $item.Label) 'Gray'
+            Write-ECColor ('      {0}' -f $item.Description) 'DarkGray'
+            $index++
+        }
+        $choice = Read-ECUserInput -Prompt 'Numero'
+        $number = 0
+        if ([int]::TryParse($choice, [ref]$number) -and $number -ge 1 -and $number -le $Items.Count) {
+            return $Items[$number - 1]
+        }
+        return $null
+    }
+
+    $query = ''
+    $selected = 0
+    $rendered = 0
+    $top = [Console]::CursorTop
+
+    while ($true) {
+        $working = if ($RefreshItems) { @(& $RefreshItems) } else { @($Items) }
+        $filtered = @($working)
+        if (-not [string]::IsNullOrWhiteSpace($query)) {
+            $needle = $query.ToLowerInvariant()
+            $filtered = @($working | Where-Object { ([string]$_.SearchText).ToLowerInvariant().Contains($needle) })
+        }
+        if ($filtered.Count -eq 0) {
+            Write-ECColor "Sin resultados para: $query" 'Yellow'
+            $key = [Console]::ReadKey($true)
+            Write-Host "`e[1A`e[2K`e[1B"
+            if ($key.Key -eq [ConsoleKey]::Escape) { return $null }
+            if ($key.Key -eq [ConsoleKey]::Backspace -and $query.Length -gt 0) {
+                $query = $query.Substring(0, $query.Length - 1)
+                continue
+            }
+            if ($key.KeyChar -and [int]$key.KeyChar -ge 32) { $query += $key.KeyChar }
+            continue
+        }
+        if ($selected -ge $filtered.Count) { $selected = $filtered.Count - 1 }
+        if ($selected -lt 0) { $selected = 0 }
+
+        $lines = New-Object System.Collections.ArrayList
+        [void]$lines.Add($Title)
+        [void]$lines.Add(('Buscar: {0}' -f $query))
+        [void]$lines.Add('Flechas: mover | Enter: elegir | Esc: cancelar' + $(if ($OnToggleFavorite) { ' | Ctrl+F: favorito' } else { '' }))
+        [void]$lines.Add('')
+
+        $start = [Math]::Max(0, [Math]::Min($selected - [Math]::Floor(($MaxVisible - 1) / 2), $filtered.Count - $MaxVisible))
+        if ($start -lt 0) { $start = 0 }
+        $end = [Math]::Min($filtered.Count - 1, $start + $MaxVisible - 1)
+        $lastGroup = ''
+
+        for ($index = $start; $index -le $end; $index++) {
+            $item = $filtered[$index]
+            if ($item.Group -and $item.Group -ne $lastGroup) {
+                [void]$lines.Add(('-- ' + $item.Group + ' --'))
+                $lastGroup = $item.Group
+            }
+            $marker = if ($index -eq $selected) { '>' } else { ' ' }
+            $line = ('{0} {1} {2}' -f $marker, $item.Marker, $item.Label)
+            [void]$lines.Add($line)
+            [void]$lines.Add(('    ' + $item.Description))
+        }
+
+        if ($rendered -gt 0) { [Console]::SetCursorPosition(0, $top) }
+        else { $top = [Console]::CursorTop }
+        $lineIndex = 0
+        foreach ($line in $lines) {
+            Write-Host "`e[2K" -NoNewline
+            if ($line.StartsWith('-- ') -or $line.StartsWith('Buscar:') -or $line.StartsWith('Flechas:')) {
+                Write-ECColor $line 'DarkGray'
+            }
+            elseif ($line.StartsWith('> ')) {
+                Write-ECColor $line 'Cyan'
+            }
+            else {
+                Write-Host $line
+            }
+            $lineIndex++
+        }
+        while ($rendered -gt $lineIndex) {
+            Write-Host "`e[2K"
+            $rendered--
+        }
+        $rendered = $lineIndex
+        [Console]::SetCursorPosition(0, $top + $rendered)
+
+        $key = [Console]::ReadKey($true)
+        if ($key.Key -eq [ConsoleKey]::UpArrow) {
+            $selected = [Math]::Max(0, $selected - 1)
+            continue
+        }
+        if ($key.Key -eq [ConsoleKey]::DownArrow) {
+            $selected = [Math]::Min($filtered.Count - 1, $selected + 1)
+            continue
+        }
+        if ($key.Key -eq [ConsoleKey]::Home) {
+            $selected = 0
+            continue
+        }
+        if ($key.Key -eq [ConsoleKey]::End) {
+            $selected = $filtered.Count - 1
+            continue
+        }
+        if ($key.Key -eq [ConsoleKey]::Enter) { return $filtered[$selected] }
+        if ($key.Key -eq [ConsoleKey]::Escape) { return $null }
+        if ($key.Key -eq [ConsoleKey]::Backspace) {
+            if ($query.Length -gt 0) { $query = $query.Substring(0, $query.Length - 1) }
+            $selected = 0
+            continue
+        }
+        if ($OnToggleFavorite -and $key.Key -eq [ConsoleKey]::F -and (($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0)) {
+            & $OnToggleFavorite $filtered[$selected]
+            $selected = 0
+            continue
+        }
+        if ($key.KeyChar -and [int]$key.KeyChar -ge 32) {
+            $query += $key.KeyChar
+            $selected = 0
+        }
+    }
+}
+
+function Select-ECModelInteractive {
+    param([object]$Config = (Get-ECConfig))
+
+    $build = { Get-ECModelOptions -Config $Config }
+    $items = @(& $build)
+    if ($items.Count -eq 0) {
+        Write-ECColor 'No hay modelos GGUF instalados en models/.' 'Yellow'
+        return $null
+    }
+
+    $toggle = {
+        param($item)
+        if (-not $item -or -not $item.Value) { return }
+        [void](Toggle-ECFavoriteModel -Id ([string]$item.Value.Id))
+    }
+
+    $selected = Select-ECMenuItem -Items $items -Title 'Seleccionar modelo (* activo, + favorito)' -RefreshItems $build -OnToggleFavorite $toggle
+    if (-not $selected) { return $null }
+    return $selected.Value
+}
+
+function Get-ECAgentOptions {
+    param([switch]$SelectableOnly)
+    $options = @()
+    foreach ($agent in @(Get-ECAgents)) {
+        if ($SelectableOnly -and -not (Test-ECAgentSelectable -AgentName ([string]$agent.name))) { continue }
+        $marker = if ($agent.name -ieq (Get-ECRuntime 'Agent')) { '*' } else { ' ' }
+        $mode = Get-ECAgentMode -AgentName ([string]$agent.name)
+        $options += [pscustomobject]@{
+            Value       = [string]$agent.name
+            Label       = ([string]$agent.label + ' (' + [string]$agent.name + ')')
+            Description = ([string]$agent.description + ' | modo: ' + $mode)
+            Group       = 'Agentes'
+            Marker      = $marker
+            SearchText = (([string]$agent.name) + ' ' + ([string]$agent.label) + ' ' + ([string]$agent.description) + ' ' + $mode)
+        }
+    }
+    return @($options)
+}
+
+function Get-ECWorkspaceOptions {
+    $current = Get-ECWorkspaceRoot
+    $items = New-Object System.Collections.ArrayList
+    $seen = @{}
+
+    function Add-ECWorkspaceOption {
+        param([string]$Path, [string]$Label, [string]$Group, [string]$Value = '')
+        if (-not $Path -and -not $Value) { return }
+        $full = if ($Value) { $Value } else { $Path }
+        $key = $full.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { return }
+        $seen[$key] = $true
+        $description = if ($Value -and $Value -eq '__manual__') { 'Ingresar o pegar una ruta' } else { $full }
+        [void]$items.Add([pscustomobject]@{
+            Value       = $full
+            Label       = $Label
+            Description = $description
+            Group       = $Group
+            Marker      = ' '
+            SearchText = ($Label + ' ' + $full + ' ' + $Group)
+        })
+    }
+
+    Add-ECWorkspaceOption -Path $current -Label ([System.IO.Path]::GetFileName($current.TrimEnd('\', '/'))) -Group 'Actual'
+
+    $state = Get-ECUiState
+    foreach ($recent in @($state.recentWorkspaces)) {
+        $path = [string]$recent.path
+        if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Container)) { continue }
+        if ($path -ieq $current) { continue }
+        Add-ECWorkspaceOption -Path $path -Label ([System.IO.Path]::GetFileName($path.TrimEnd('\', '/'))) -Group 'Recientes'
+    }
+
+    $parent = Split-Path -Parent $current
+    if ($parent) { Add-ECWorkspaceOption -Path $parent -Label '.. (carpeta padre)' -Group 'Carpetas' }
+
+    $shortcuts = @($HOME, (Join-Path $HOME 'Desktop'), (Join-Path $HOME 'Documents'), (Join-Path $HOME 'Downloads'))
+    foreach ($path in $shortcuts) {
+        if (Test-Path -LiteralPath $path -PathType Container) {
+            Add-ECWorkspaceOption -Path $path -Label ([System.IO.Path]::GetFileName($path.TrimEnd('\', '/'))) -Group 'Atajos'
+        }
+    }
+
+    if (Test-Path -LiteralPath $current -PathType Container) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $current -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 60)) {
+            Add-ECWorkspaceOption -Path $dir.FullName -Label $dir.Name -Group 'Subcarpetas'
+        }
+    }
+
+    Add-ECWorkspaceOption -Path '' -Label 'Escribir otra ruta...' -Group 'Acciones' -Value '__manual__'
+    return @($items)
+}
+
+function Select-ECWorkspaceInteractive {
+    $build = { Get-ECWorkspaceOptions }
+    $items = @(& $build)
+    $selected = Select-ECMenuItem -Items $items -Title 'Seleccionar ruta de trabajo (workspace)'
+    if (-not $selected) { return $null }
+
+    $path = [string]$selected.Value
+    if ($path -eq '__manual__') {
+        $path = Read-ECUserInput -Prompt 'Ruta del workspace'
+        if ([string]::IsNullOrWhiteSpace($path)) { return $null }
+    }
+    return (Set-ECWorkspace -Path $path)
+}
+
+function Show-ECContextBar {
+    param(
+        [string]$Agent,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $modelId = [string](Get-ECRuntime 'ModelId')
+    if (-not $modelId) {
+        $active = Get-ECActiveModel -Config $Config
+        if ($active) { $modelId = [string]$active.Id }
+    }
+    if (-not $modelId) { $modelId = [System.IO.Path]::GetFileName([string]$Config.provider.model) }
+
+    $workspace = Get-ECWorkspaceRoot
+    Write-ECColor '  ' $Config.theme.muted -NoNewline
+    Write-ECColor $Agent $Config.theme.secondary -NoNewline
+    Write-ECColor '  |  ' $Config.theme.muted -NoNewline
+    Write-ECColor $modelId $Config.theme.primary -NoNewline
+    Write-ECColor '  |  ' $Config.theme.muted -NoNewline
+    Write-ECColor $workspace $Config.theme.muted -NoNewline
+    Write-ECColor '  |  ' $Config.theme.muted -NoNewline
+    $webLabel = if (Test-ECWebEnabled -Config $Config) { 'RED ON' } else { 'RED OFF' }
+    Write-ECColor $webLabel $(if (Test-ECWebEnabled -Config $Config) { 'Green' } else { 'DarkGray' })
+
+    try {
+        [Console]::Title = ('{0} | {1} | {2} | {3} | {4}' -f $Config.brand.name, $Agent, $modelId, $webLabel, $workspace)
+    }
+    catch { }
+}
+
+Export-ModuleMember -Function @(
+    'Get-ECUiStatePath', 'Get-ECUiState', 'Save-ECUiState',
+    'Resolve-ECWorkspacePath', 'Set-ECWorkspace', 'Add-ECRecentWorkspace', 'Get-ECRecentWorkspaces',
+    'Add-ECRecentModel', 'Toggle-ECFavoriteModel',
+    'Get-ECModelCatalog', 'Get-ECActiveModel', 'Resolve-ECModelSelection',
+    'Get-ECModelOptions', 'Set-ECActiveModel',
+    'Select-ECMenuItem', 'Select-ECModelInteractive',
+    'Get-ECAgentOptions', 'Get-ECWorkspaceOptions', 'Select-ECWorkspaceInteractive', 'Show-ECContextBar'
+)

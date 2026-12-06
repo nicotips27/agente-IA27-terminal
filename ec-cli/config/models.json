@@ -1,0 +1,75 @@
+{
+  "providers": {
+    "local": {
+      "name": "EC Local (llama.cpp)",
+      "models": {
+        "qwen2.5-coder-7b-instruct-q3_k_m": {
+          "name": "Qwen2.5 Coder 7B Instruct",
+          "file": "models/qwen2.5-coder-7b-instruct-q3_k_m.gguf",
+          "context": 6144,
+          "parameters": "7B",
+          "quantization": "Q3_K_M",
+          "license": "Apache-2.0",
+          "input": ["text"],
+          "output": ["text"],
+          "tools": true
+        },
+        "qwen2.5-coder-7b-instruct-q4_k_m": {
+          "name": "Qwen2.5 Coder 7B Instruct (Q4)",
+          "file": "models/qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf",
+          "context": 4096,
+          "parameters": "7B",
+          "quantization": "Q4_K_M",
+          "license": "Apache-2.0",
+          "input": ["text"],
+          "output": ["text"],
+          "tools": true
+        },
+        "qwensploit-v2-9b-cybersec-q4_k_m": {
+          "name": "Qwensploit V2 9B CyberSecurity (Q4_K_M)",
+          "file": "models/xtools-at_Qwensploit-V2-9B-CyberSecurity-Qwen3.5-Q4_K_M.gguf",
+          "context": 6144,
+          "parameters": "9B",
+          "quantization": "Q4_K_M",
+          "license": "other - revisar terminos en la ficha del modelo",
+          "input": ["text"],
+          "output": ["text"],
+          "tools": true
+        },
+        "qwensploit-v2-4b-cybersec-q4_k_m": {
+          "name": "Qwensploit V2 4B CyberSecurity (Q4_K_M)",
+          "file": "models/Qwen3.5-4B-Claude-3xMerge-Jackrong-UNCENSORED-heretic.Q4_K_M.gguf",
+          "context": 6144,
+          "parameters": "4B",
+          "quantization": "Q4_K_M",
+          "license": "other - revisar terminos en la ficha del modelo",
+          "input": ["text"],
+          "output": ["text"],
+          "tools": true
+        },
+        "qwen2.5-7b-instruct-abliterated-q4_k_m": {
+          "name": "Qwen2.5 7B Instruct abliterated (Q4_K_M)",
+          "file": "models/Qwen2.5-7B-Instruct-abliterated.Q4_K_M.gguf",
+          "context": 6144,
+          "parameters": "7B",
+          "quantization": "Q4_K_M",
+          "license": "Apache-2.0 (base) - variante abliterated",
+          "input": ["text"],
+          "output": ["text"],
+          "tools": true
+        },
+        "ia27-atenea-omega-beta": {
+          "name": "IA27 Atenea Omega (beta)",
+          "file": "models/IA27-Atenea-Omega-beta.gguf",
+          "context": 6144,
+          "parameters": "",
+          "quantization": "",
+          "license": "Revisar",
+          "input": ["text"],
+          "output": ["text"],
+          "tools": true
+        }
+      }
+    }
+  }
+}

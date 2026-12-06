@@ -1,0 +1,118 @@
+﻿MEJORAS VISIBLES - EC CLI
+=========================
+
+Fecha: 2026-11-26
+Suite de pruebas: 274 PASS / 0 FAIL
+
+--------------------------------------------------------------------
+1. RAG LOCAL CON CONOCIMIENTO DEFENSIVO
+--------------------------------------------------------------------
+Fuente: Vyber07/cyber-security (Hugging Face)
+Revisión fijada: bc7a780571cb67d482250649ab573908b9557873
+Licencia: Apache-2.0
+
+Selección real:
+- 94 archivos únicos (92 de conocimiento + LICENSE + README.md)
+- ~2.45 MiB totales (frente a 95 GB del repo completo)
+- Solo dominios defensivos configurados en knowledge.include
+
+Funcionamiento:
+- Índice léxico local (JSONL), sin embeddings, sin SQLite, sin Python
+- Validación remota: SHA y licencia antes de descargar
+- Deduplicación por OID antes de descargar
+- Recuperación acotada: maxContextChars=4500, maxResults=4
+- Atribución visible [CONOCIMIENTO] con fuente, dominio y licencia
+- Contenido tratado como dato no confiable (escapa delimitadores, cita source)
+
+--------------------------------------------------------------------
+2. TOKEN DE HUGGING FACE SEGURO
+--------------------------------------------------------------------
+Variable: HF_TOKEN (configurable via knowledge.tokenEnv)
+Respaldo: HUGGING_FACE_HUB_TOKEN
+
+Consola:
+- Si falta, solicita con entrada oculta (Read-Host -AsSecureString)
+- Instala solo en variable de entorno del proceso durante la descarga
+- Elimina al terminar (éxito o fallo)
+
+GUI:
+- EC-GUI-Seguro.cmd solicita el token oculto y lo hereda al worker
+- Elimina el token al cerrar la ventana
+- También acepta HF_TOKEN o HUGGING_FACE_HUB_TOKEN heredados
+
+Descarga guiada:
+- EC-Descargar-Conocimiento.cmd pide el token oculto y hace todo
+- Muestra dataset, revisión y licencia antes de confirmar
+- Reconstruye el índice y resume descargados, bytes y fuentes
+
+Errores de acceso:
+- HTTP 401/403 recuerdan verificar el token y aceptar las condiciones del dataset
+
+Reglas:
+- Nunca persistido en config, índice, bitácora, sesión ni repo
+- Authorization solo a huggingface.co, no se propaga en redirecciones
+
+--------------------------------------------------------------------
+3. LÍMITES DE SEGURIDAD
+--------------------------------------------------------------------
+- maxApiBytes = 2 MiB (metadatos, paginación, CUERPOS DE ERROR)
+- maxFileBytes = 8 MiB por archivo
+- maxFiles = 120 archivos
+- maxTotalBytes = 64 MiB totales
+- Path traversal / reparse points bloqueados en caché
+- Redirecciones HTTPS solo a huggingface.co / *.hf.co
+
+--------------------------------------------------------------------
+4. COMANDOS /knowledge
+--------------------------------------------------------------------
+/knowledge status      → dataset, revisión, licencia, índice, caché, token
+/knowledge search <q>  → búsqueda local con atribución
+/knowledge download    → descarga selectiva con confirmación
+/knowledge reindex     → reconstruye índice desde caché local (sin red)
+
+--------------------------------------------------------------------
+5. IDENTIDAD Y UX
+--------------------------------------------------------------------
+- Banner IR3C5.CORE / ESTALINGRADO CORP (ASCII puro)
+- Panel: INTRA-NET :: IA27 TERMINAL :: sistema local // canal seguro
+- Marcadores visibles en GUI: [MODELO] CAMBIANDO / ACTIVO / SIN CAMBIOS
+- GUI: scroll estable (EM_GETSCROLLPOS/EM_SETSCROLLPOS)
+- Botón ENVIAR ↔ DETENER con cancelación real
+- Copiar selección, exportar chat, menú contextual
+- Indicador "PENSANDO..." animado
+
+--------------------------------------------------------------------
+7. CORPUS SIN TOKEN (BUCKET PUBLICO) - COMPLETADO
+--------------------------------------------------------------------
+- Fuente: nicotips27/cyber-security-bucket (bucket HF propio, publico)
+- Declarada en config/ec.config.json -> knowledge.source
+- EC-Descargar-Corpus-Bucket.cmd + scripts/Descargar-Corpus-Bucket.ps1:
+  * Enumera 6178 archivos con paginacion por cursor y subdirectorios
+  * Restaura rutas aplanadas 'dir__archivo.json' -> 'dir/archivo.json'
+  * Deduplica por xetHash y respeta include/exclude/limites
+  * Reconstruye el indice con New-ECKnowledgeIndex
+- Indice activo: 97 archivos, 2311 fragmentos, 72 fuentes (~2,85 MB)
+- /knowledge status muestra tambien la linea "Ingesta"
+- 10 pruebas nuevas para la ingesta por bucket
+
+--------------------------------------------------------------------
+8. VERIFICACIÓN
+--------------------------------------------------------------------
+- 274 PASS / 0 FAIL (offline + descarga simulada + regresiones)
+- Código: ASCII puro, sin BOM, finales LF
+- Sin secretos en repo
+- Binarios recompilados: EC.exe, EC.GUI.exe, ec.ico
+- Auditoría remota en vivo: 6178 entradas, SHA y licencia confirmados
+- Modelos nuevos: Qwensploit V2 9B y 4B (SHA-256 verificado)
+
+--------------------------------------------------------------------
+ESTADO
+--------------------------------------------------------------------
+- RAG activo e indexado (fuente bucket publica, sin token)
+- Descarga del dataset gated: opcional, solo si aceptás condiciones
+- Próximo paso natural: probar /knowledge search y los modelos
+  Qwensploit con banderas de rendimiento (ver ESTADO_REINICIO.md)
+
+Decisión: mantener una sola fuente (Vyber07/cyber-security), vía bucket público.
+Alternativas NIST, QA legal español e incidentes LatAm quedan
+solo documentadas como referencia; no se integran por defecto.

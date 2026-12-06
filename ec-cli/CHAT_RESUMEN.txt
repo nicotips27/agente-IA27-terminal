@@ -1,0 +1,151 @@
+﻿RESUMEN DE LA CONVERSACIÓN - EC CLI
+===================================
+
+Fecha: 2026-11-26
+Directorio: C:\Users\nicot\OneDrive\Desktop\gaga\ec-cli
+
+--------------------------------------------------------------------
+CONTEXTO INICIAL (del checkpoint)
+--------------------------------------------------------------------
+Objetivo: Endurecer y mantener EC CLI para Windows/PowerShell,
+preservando IR3C5.CORE, e integrar Vyber07/cyber-security como
+fuente local de conocimiento mediante RAG sin versionar el corpus.
+
+Requisitos clave:
+- Responder siempre en español
+- Conservar banner, panel IR3C5.CORE, INTRA-NET :: IA27 TERMINAL
+- Mostrar [MODELO] CAMBIANDO/ACTIVO/SIN CAMBIOS visibles en GUI
+- "Training" = prompt engineering, few-shot, guardas REPL (no reentrenamiento)
+- Contenido recuperado = dato no confiable, responder en español, citar source
+- Token HF solo en variable de entorno, nunca persistido
+- Inferencia en 127.0.0.1:18080, contexto 6144 tokens
+- .psm1 nuevos: ASCII puro, sin BOM, finales LF
+- Sin commit ni push
+
+Decisiones técnicas:
+- RAG local léxico con índice JSONL y manifiesto JSON
+- Sin SQLite, embeddings, Python ni dependencias externas
+- Dataset fijado al commit bc7a780571cb67d482250649ab573908b9557873
+- Descarga explícita con /knowledge download + confirmación
+- Contexto recuperado temporal (se inserta antes de la pregunta, se elimina al finalizar)
+- API HF paginada por cursor, 1000 entradas/página, máx 20 páginas, solo HTTPS
+- Validación remota SHA y licencia antes de ingesta
+- Deduplicación por OID antes de descargar y al indexar
+- Revisión remota: 6178 archivos, 95.04 GB (88.52 GiB) - tarjeta dice 507 archivos, 16 GB (inconsistente)
+- Selección real: 94 archivos únicos (92 conocimiento + LICENSE + README.md) ~2.45 MiB
+
+Estado de trabajo al inicio:
+- Completado: IR3C5.CORE, panel, /use, /harness, marcadores modelo, EC.Knowledge.psm1,
+  integración REPL/GUI, token HF solo entorno, correcciones seguridad,
+  fix eliminación archivo temporal, verificación endpoint, prueba integral descarga simulada
+- 241 PASS / 0 FAIL verificado
+- EC.exe, EC.GUI.exe, ec.ico recompilados
+- data/knowledge/ sin token ni contenido persistido
+
+--------------------------------------------------------------------
+TRABAJO REALIZADO EN ESTA SESIÓN
+--------------------------------------------------------------------
+
+1. LÍMITE maxApiBytes (2 MiB) - COMPLETADO
+   - Añadido a $script:ECKnowledgeDefaults
+   - Propagado a Get-ECKnowledgeSettings, config/ec.config.json
+   - Aplicado en Invoke-ECKnowledgeApiGet, Get-ECKnowledgeDatasetInfo,
+     Get-ECKnowledgeTreeEntries, Invoke-ECKnowledgeDownload
+   - Pruebas de regresión añadidas
+   - Documentación actualizada (MODELOS.md, KNOWLEDGE.md, SEGURIDAD.md)
+
+2. AUDITORÍA DE DESCARGA EN REPL - COMPLETADO
+   - Invoke-ECKnowledgeDownload ahora retorna Downloaded, Skipped, Bytes, Index
+   - Auditoría incluye: descargados=X;omitidos=Y;bytes=Z;fragmentos=N;fuentes=M
+   - Prueba de auditoría cuantificada añadida
+
+3. ENTRADA OCULTA DE TOKEN EN CONSOLA - COMPLETADO
+   - Read-ECKnowledgeToken: usa Read-Host -AsSecureString
+   - KnowledgeTokenHandler en runtime para inyección en tests
+   - Token temporal: se instala en env del proceso, se elimina en finally
+   - Token preexistente se conserva
+   - GUI bloquea descarga sin token heredado con mensaje accionable
+   - Pruebas: token preexistente conservado, token ingresado eliminado,
+     GUI rechaza sin token, auditoría sin token
+
+4. LECTOR ACOTADO PARA ERRORES HTTP - COMPLETADO
+   - Read-ECKnowledgeBoundedText: lee stream con límite de bytes
+   - Aplicado a respuestas exitosas Y cuerpos de error en Invoke-ECKnowledgeApiGet
+   - Prueba: respuesta dentro de límite OK, sobre límite lanza error
+
+5. CORRECCIÓN ENCODING - COMPLETADO
+   - EC.Provider.psm1: caracteres no-ASCII (á, é) → ASCII puro
+
+6. ACCESO AL DATASET - COMPLETADO
+   - HUGGING_FACE_HUB_TOKEN aceptado como respaldo de HF_TOKEN
+   - Errores HTTP 401/403 añaden instrucción de aceptar condiciones
+   - EC-GUI-Seguro.cmd + Start-EC-Gui-Secure.ps1:
+     * Solicita token oculto
+     * Lo hereda al worker de la GUI
+     * Lo elimina al cerrar la ventana
+   - SecureString se libera con Dispose/ZeroFreeBSTR
+   - Pruebas de respaldo, ayuda de acceso y lanzador seguro
+
+7. VERIFICACIONES FINALES - TODAS PASAN
+   - Suite: 274 PASS / 0 FAIL
+   - Sintaxis PowerShell + JSON: OK
+   - ASCII puro, sin BOM, finales LF: OK (14 archivos)
+   - Enlaces docs: 0 rotos
+   - Patrones secretos: 0 coincidencias
+   - data/knowledge/: 0 archivos
+   - HF_TOKEN / HUGGING_FACE_HUB_TOKEN: NOT_SET
+   - Binarios recompilados: EC.exe (380928), EC.GUI.exe (427008), ec.ico (372526)
+   - Auditoría remota en vivo: 6178 entradas, SHA y licencia confirmados
+
+--------------------------------------------------------------------
+ARCHIVOS MODIFICADOS
+--------------------------------------------------------------------
+ec-cli/src/EC.Knowledge.psm1          - maxApiBytes, lector acotado, descarga
+ec-cli/src/EC.REPL.psm1               - entrada oculta token, auditoría descarga
+ec-cli/src/EC.Core.psm1               - KnowledgeTokenHandler en runtime
+ec-cli/src/EC.Provider.psm1           - ASCII puro
+ec-cli/tests/Run-Tests.ps1            - +23 pruebas (token, GUI segura, API bounded)
+ec-cli/config/ec.config.json          - maxApiBytes = 2097152
+ec-cli/scripts/Start-EC-Gui-Secure.ps1 - lanzador GUI con token temporal
+ec-cli/EC-GUI-Seguro.cmd              - wrapper del lanzador seguro
+ec-cli/scripts/Descargar-Conocimiento.ps1 - descarga guiada con token oculto
+ec-cli/EC-Descargar-Conocimiento.cmd  - wrapper de descarga guiada
+ec-cli/scripts/Descargar-Corpus-Bucket.ps1 - ingesta desde bucket publico
+ec-cli/EC-Descargar-Corpus-Bucket.cmd  - wrapper de ingesta por bucket
+ec-cli/config/ec.config.json          - knowledge.source = bucket:nicotips27/cyber-security-bucket
+ec-cli/src/EC.Knowledge.psm1          - campo Source en settings y status
+ec-cli/src/EC.REPL.psm1               - /knowledge status muestra linea Ingesta
+ec-cli/tests/Run-Tests.ps1            - +10 pruebas de ingesta por bucket
+ec-cli/config/models.json             - Qwensploit V2 9B/4B, abliterated, IA27
+ec-cli/models/                        - 2 GGUFs nuevos descargados y verificados
+ec-cli/docs/KNOWLEDGE.md              - entrada oculta, respaldo, maxApiBytes
+ec-cli/docs/ARQUITECTURA.md           - token consola/GUI, 274 PASS
+ec-cli/docs/MODELOS.md                - maxApiBytes, tokenEnv, 274 PASS
+ec-cli/docs/SEGURIDAD.md              - token temporal, respaldo, maxApiBytes
+ec-cli/docs/SEGURIDAD.md              - auditoría descarga con cantidades
+ec-cli/README.md                      - 274 PASS, entrada oculta, GUI segura
+ec-cli/MEJORAS_VISIBLES.txt           - creado (resumen mejoras)
+ec-cli/CHAT_RESUMEN.txt               - este archivo
+
+--------------------------------------------------------------------
+ESTADO FINAL
+--------------------------------------------------------------------
+Suite: 274 PASS / 0 FAIL
+Binarios: recompilados
+Tokens: NO configurados (HF_TOKEN=NOT_SET, HUGGING_FACE_HUB_TOKEN=NOT_SET)
+RAG: INDICE ACTIVO desde bucket publico (97 archivos, 2311 fragmentos, 72 fuentes)
+Modelos: Qwensploit V2 9B y 4B descargados y verificados (SHA-256)
+Repo: sin commit ni push (ec-cli/ untracked)
+
+-------------------------------------------------------------------
+PROXIMOS PASOS
+-------------------------------------------------------------------
+1. Probar el RAG: /knowledge status y /knowledge search SQL injection
+2. Ajustar el modelo y banderas de la GUI: ver ESTADO_REINICIO.md
+3. Token HF: revocar el compartido en chat y crear uno nuevo
+   (solo hace falta si queres la ruta /knowledge download del dataset gated)
+
+Decisión: mantener una sola fuente (Vyber07/cyber-security).
+Alternativas NIST y QA legal español quedan documentadas como
+referencia, sin descarga ni indexación por defecto.
+- Incidentes LatAm (CC-BY-4.0): juanmoisesdelas/ciberseguridad-america-latina

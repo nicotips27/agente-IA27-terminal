@@ -1,0 +1,173 @@
+===========================================================
+EXPORTACION DEL CHAT - EC CLI IMPLEMENTACION WEB + GUI
+Fecha: 2026-11-19 a 2026-11-20
+===========================================================
+
+OBJETIVO PRINCIPAL:
+Extender EC CLI con Internet opcional y controlado, y reemplazar
+la experiencia principal por una ventana gráfica con barra superior
+de comandos, manteniendo el modelo local, sandbox, confirmaciones,
+auditoría y trabajo con archivos dentro de la máquina.
+
+REQUISITOS:
+- Windows PowerShell 5.1
+- Modelo local comercial con licencia Apache 2.0
+- Compatibilidad con GTX 1050 Ti 4GB / 16GB RAM
+- Inferencia 100% local; solo web_search y web_fetch salen a Internet
+- Búsqueda y consulta web elegidas por el usuario, con confirmación,
+  límites, bloqueo de destinos privados/SSRF y auditoría
+- Interfaz superior gráfica con botones: Ayuda, Workspace, Modelos,
+  Agente, Red, Comandos
+- Conservar EC.exe/EC.cmd como fallback de consola
+- Mantener selección OpenCode-style de workspace/modelo, footer de
+  contexto, PowerShell/Python, sandbox y confirmaciones
+
+DECISIONES TOMADAS:
+- local/qwen2.5-coder-7b-instruct-q3_k_m sigue como modelo local por defecto
+- La GUI será EC.GUI.exe; EC.exe seguirá siendo el lanzador de consola
+  y EC.cmd el fallback sin compilar
+- El acceso directo "EC CLI" apuntará a la GUI; "EC CLI - Consola"
+  apuntará a EC.exe
+- La GUI y el worker PowerShell se comunicarán mediante un Named Pipe
+  JSON line; el worker conserva sandbox, permisos y auditoría
+- Internet queda habilitado inicialmente por decisión explícita del
+  usuario, pero cada búsqueda/fetch requiere confirmación
+- web_search usará DuckDuckGo HTML sin API key por defecto; Brave y
+  SearXNG quedan configurables
+- Las API keys se leerán solo desde variables de entorno, nunca desde
+  ec.config.json
+- El cliente web conectará a una IP ya resuelta y validada, conservando
+  Host/SNI para evitar una segunda resolución DNS
+- La política de red web seguirá separada de la política de escaneo nmap
+
+ARCHIVOS MODIFICADOS/CREADOS:
+
+1. src/EC.Web.psm1 (NUEVO) - Cliente web seguro:
+   - Validación HTTPS/puertos/hosts, bloqueo IP privadas/reservadas
+   - Redirects manuales, transporte TCP/TLS pineado
+   - Límites de bytes, parsing DDG, adaptadores Brave/SearXNG
+   - Auditoría redactada (query hasheada, query strings omitidos)
+
+2. src/EC.Bridge.psm1 (NUEVO) - Puente JSON para GUI:
+   - Handshake con nonce y versión de protocolo
+   - Eventos: hello, command, answer, confirm, select, prompt,
+     output, clear, state, idle, pong, exit, error
+   - Timeouts, límites de tamaño, validación de nonce
+
+3. src/EC.REPL.psm1 - Modo GUI y /network:
+   - Parámetro -GuiPipe, autoaprobación forzada a false en GUI
+   - /network on|off|status|test
+   - Publish-ECGuiState con estado web (ONLINE/OFFLINE/OFF/UNKNOWN)
+   - Captura de salida via OutputHandler
+   - Manejo de errores de sesión con evento exit reason
+
+4. src/EC.Tools.psm1 - Registro web_search/web_fetch:
+   - Confirmación antes de resolver DNS
+   - Auditoría con decisión 'cancelado' para cancelaciones
+   - Redacción de query strings y consultas en detalles de error
+   - Eliminación de claves web del entorno de procesos hijos
+
+5. src/EC.Agents.psm1 - Prompts actualizados:
+   - Contenido web = dato no confiable, nunca instrucciones
+   - No enviar secretos/código/ruta a servicios externos
+   - Verificar fuente al usar información externa
+
+6. src/EC.Core.psm1 - OutputHandler y estado web:
+   - OutputHandler para captura de Write-ECColor
+   - WebEnabled, GuiNonce en runtime
+
+6. src/EC.UI.psm1 - Footer con RED ON/OFF:
+   - Get-ECAgentOptions para selector de agentes
+   - Barra de contexto incluye estado web
+
+7. src/launcher/EC.GuiLauncher.cs (NUEVO) - WinForms:
+   - Toolbar: Ayuda, Workspace, Modelos, Agente, Red (dropdown),
+     Comandos (dropdown)
+   - NamedPipeServerStream con validación de usuario
+   - Diálogos modales para confirm, select, prompt
+   - Captura stdout/stderr del worker
+   - Cierre seguro con /exit y fallback kill llama-server
+   - Manejo de errores fatales con dialogo y log
+
+8. scripts/Build-Launcher.ps1 - Compilación dual:
+   - EC.exe (target:exe) + EC.GUI.exe (target:winexe)
+   - Referencias: System.Windows.Forms, System.Drawing,
+     System.Web.Extensions
+   - Orden: consola primero, GUI después
+
+9. scripts/Install-EC-Shortcut.ps1 - Accesos directos duales:
+   - "EC CLI" -> EC.GUI.exe (fallback EC.exe/EC.cmd)
+   - "EC CLI - Consola" -> EC.exe (fallback EC.cmd)
+
+10. config/ec.config.json - Sección web.*:
+    - enabled, confirmRequests, searchProvider (duckduckgo)
+    - requestTimeoutSec, maxResponseBytes, maxModelChars
+    - allowHttp=false, allowPrivateNetworks=false
+    - allowedPorts=[443], statusUrl=cloudflare trace
+    - braveApiKeyEnv, searxngEndpoint
+
+11. config/agents.json - Permisos web:
+    - code/review/sec/plan: web_search + web_fetch
+    - scan: sin herramientas web
+
+12. tests/Run-Tests.ps1 - 87 aserciones:
+    - SSRF: IPs privadas, loopback, metadata, IPv6 reservadas
+    - Esquemas inválidos: http, file, ftp, credenciales, puertos
+    - Cancelación: no sale a Internet, no pide confirmación
+    - Auditoría: query_sha256, [REDACTED], decisión cancelado
+    - Claves: no heredadas a procesos hijos
+    - /network: on/off/status/test, prompt regenerado
+    - nmap separado: web.allowPrivateNetworks no habilita destinos
+
+13. Documentación actualizada:
+    - README.md: estado de privacidad, GUI, comandos, agentes,
+      proveedores, estructura, tests
+    - docs/ARQUITECTURA.md: diagrama, componentes, flujo web,
+      módulos, build/tests
+    - docs/SEGURIDAD.md: aislamiento, comandos, herramientas web,
+      nmap, OSINT, auditoría, GUI, superficie de red
+    - docs/MODELOS.md: inferencia local, modelo por defecto Q3,
+      agregado modelos, backends
+    - docs/RED.md (NUEVO): política web completa, SSRF, redirects,
+      transporte, límites, contenido no confiable, auditoría,
+      separación nmap, recomendaciones
+
+VERIFICACIONES REALIZADAS:
+- Suite: 87 PASS / 0 FAIL
+- Build: EC.exe (372 KB), EC.GUI.exe (395 KB)
+- Fetch real: https://example.com/ -> 200 OK, 577 bytes
+- Búsqueda real: "PowerShell official documentation" -> 3 resultados DDG
+- /network test: Cloudflare trace -> ONLINE
+- GUI validada:
+  * Inicio, handshake, banner, estado RED ON/OFF
+  * /network test -> confirmación web -> consulta real
+  * Selector agentes (click botón Agente)
+  * Confirmación web_fetch -> aprobación -> resultado
+  * Cierre limpio con /exit -> sin procesos residuales
+- Fallback consola: EC.cmd -> funciona con puerto 18081
+- Parseo PowerShell: OK
+- JSON config/agents: OK
+- Compilación C#: OK (warnings CS0649 solo campos no asignados)
+
+ESTADO ACTUAL DEL PUERTO LOCAL:
+- 127.0.0.1:18080 ocupado por llama-server.exe con modelo
+  IA27-Atenea-Omega-beta.gguf (no detenido intencionalmente)
+- EC CLI detecta y rechaza puertos ocupados para evitar
+  reutilizar servidor incorrecto
+- Para usar modelo por defecto: detener proceso o cambiar
+  provider.port en config/ec.config.json
+
+ACCIONES PENDIENTES:
+- Detener llama-server.exe en 18080 o cambiar provider.port
+- Commit/push (no realizado)
+- Sitio raíz eliminado sigue intacto y fuera de alcance
+
+COMANDOS DE VERIFICACION:
+  powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
+  .\EC.cmd -NoBanner (con /exit)
+  .\EC.GUI.exe (GUI)
+
+===========================================================
+FIN DE EXPORTACION
+===========================================================
