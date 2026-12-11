@@ -425,6 +425,11 @@ enviarlos. `Ctrl+P` abre `CommandPaletteForm`, un diálogo modal con filtrado in
 y navegación completa por teclado. `EcDialogForm` aplica la barra de título oscura nativa a los
 diálogos de confirmación, selección y entrada.
 
+El composer ocupa entre 230 y 280 px del alto de la ventana (`composerHeight`) para que el campo
+trabaje con 4–5 líneas visibles. `inputBox` es multilínea con scroll vertical, placeholder
+superpuesto y contador de caracteres; los botones laterales de acciones rápidas no roban altura al
+texto. Enviar o detener sigue yendo por el mismo pipe JSON.
+
 `EcActionButton` dibuja directamente `Text` y lo sincroniza en `OnTextChanged`, por lo que
 ENVIAR/DETENER ya no depende de un segundo rótulo interno. Nada de esta capa cambia el pipe JSON,
 los comandos del worker, los permisos ni el streaming.
@@ -503,6 +508,60 @@ abre `ModelPickerForm` (`EC.GuiModels.cs`): buscador, filtro «solo con clave li
 la GUI envía `/model <id>` al worker, que resuelve el catálogo mixto y cambia sin reescribir el
 contrato del bridge.
 
+El catálogo de la ventana se arma con `ModelPickerForm.ReadAvailableModels()`, que replica las reglas
+de `Get-ECModelCatalog` del worker:
+
+- **Locales**: se recorren los GGUF reales de `models/` y se cruzan con los metadatos de
+  `config/models.json` (coincidencia por nombre de archivo). El id es el del catálogo
+  (`local/<id-de-models.json>`), no el nombre del archivo; por eso `/model` siempre resuelve. Los
+  shards de un mismo modelo se suman en el tamaño y se muestran como una sola entrada.
+- **API**: se leen los `apiProviders` de `config/ec.config.json` con `EcApiConfig.ReadProviders()`.
+
+La ventana se cierra por **CANCELAR**, por la **X** de la cabecera y con **Esc** (`OnKeyDown`); los
+botones viven en su propia fila, anclados a la derecha, de modo que nunca quedan debajo de la lista
+y el clic llega al botón. **CONFIGURAR MODELOS API** abre `SettingsDialogForm` y recarga la lista.
+
+## Selectores nativos de workspace, modelo y agente
+
+Workspace, modelo y agente se eligen en ventanas WinForms propias, no en menús de consola:
+
+| Atajo | Ventana | Archivo |
+|---|---|---|
+| `Ctrl+2` | `WorkspacePickerForm` | `src/launcher/EC.GuiWorkspaces.cs` |
+| `Ctrl+3` | `ModelPickerForm` | `src/launcher/EC.GuiModels.cs` |
+| `Ctrl+4` | `AgentPickerForm` | `src/launcher/EC.GuiAgents.cs` |
+
+Los botones de la barra lateral (Workspace, Modelos, Agente) abren la misma ventana, así que el
+camino del atajo y el del botón nunca divergen.
+
+### WorkspacePickerForm
+
+Agrupa las rutas en «Actual», «Recientes», «Carpeta padre», «Atajos» y «Subcarpetas», con el tiempo
+de uso relativo leído de `data/ui-state.json`. Acepta una ruta escrita a mano con validación en vivo,
+un `FolderBrowserDialog` para explorar, «subir un nivel» y un menú contextual por fila. Los nombres
+repetidos se desambiguan con su ruta completa. Al elegir una ruta que no venía de la lista original
+(entrada manual, carpeta explorada o navegación), la GUI responde `custom=true`.
+
+### AgentPickerForm
+
+Lee `config/agents.json` sin tocar el worker y ordena los agentes como `Get-ECAgents`: seleccionables
+primero y luego por nombre. Cada fila muestra el modo (`ALL`/`PRI`/`SUB`), la cantidad de herramientas y
+la temperatura; el agente activo se marca con `*` y se preselecciona. El filtro busca por nombre,
+etiqueta o descripción, y «Solo agentes seleccionables» oculta los subagentes. Un subagente se puede
+ver pero no elegir, con el motivo explicado en el panel de detalle.
+
+### Ruteo por el puente
+
+Los comandos escritos en el chat (`/workspace`, `/agent`) llegan al worker, que pide la selección con
+`Select-ECMenuItem -Kind 'workspace'|'agent'`. El bridge lo traduce a `SelectOption` con los campos
+`kind` y `allowCustom`; el launcher abre la ventana nativa correspondiente y responde con el valor y
+la marca `custom`. El handler del worker sigue siendo compatible con las llamadas de siempre
+(título, lista de opciones, `allowCustom`, `kind`).
+
+El `SelectionForm` genérico se conserva para las selecciones que no tienen ventana propia: ahora dibuja
+dos líneas por opción (grupo y nombre arriba, descripción abajo) en lugar de una línea concatenada que
+se cortaba, y reutiliza las fuentes en `Dispose` para no filtrar recursos GDI.
+
 ## Avisos de sonido
 
 `EC.GuiNotifications.cs` recupera los dos WAV originales de IA27 Terminal desde `notificacion/`:
@@ -513,10 +572,14 @@ modo que el audio corre en segundo plano y no frena el streaming ni el pipe. Si 
 
 El estado `completionNotificationPending` solo se activa para turnos del modelo, no para comandos
 informativos como `/help`. El botón **Configuración** (icono de engranaje) en la barra lateral abre
-`SettingsDialogForm`, un modal con:
+`SettingsDialogForm`, un modal reorganizado en tres pestañas (`GENERAL`, `MODELOS API`, `DESCARGAS`);
+`SelectSettingsPage` muestra un panel por vez para que cada tema use toda la ventana:
 
+- **GENERAL**: estado actual (modelo activo, tipo de motor, rutas de configuración y modelos,
+  cantidad de GGUF y proveedores API), toggle de sonido, accesos directos y atajos útiles.
 - **Toggle de sonido**: checkbox que refleja el estado actual y permite activar/desactivar los avisos; el texto de estado cambia dinámicamente.
-- **Descarga de modelos**: lista el catálogo curado de `config/model-catalog.json` con nombre, repositorio, archivo, cuantización, contexto, licencia, tamaño y VRAM estimada. La ventana detecta la VRAM disponible vía WMI (`GetAvailableVRAM`) y marca cada modelo como `[OK] Compatible`, `[!] Requiere mas VRAM` o `[YA] Instalado`. La VRAM estimada se calcula sobre el **tamaño real del archivo** más un 15 % de margen para el contexto KV y los buffers de llama.cpp (`EstimateVRAM`). Al pulsar **DESCARGAR** se invoca `scripts/Descargar-Modelo.ps1`, que verifica tamaño y SHA-256 contra Hugging Face; al terminar, `Get-ECModelCatalog` descubre el archivo nuevo en `models/` y aparece en `/models` sin tocar `models.json`.
+- **Modelos API** (`EC.GuiApiModels.cs`, `EC.GuiApiQuickAdd.cs` + `SettingsDialogForm`): selector de proveedor con el estado de la clave (`lista` / `falta`), campo de clave con `VER`/`GUARDAR`/`OLVIDAR`, lista de los modelos configurados de ese proveedor, consulta en vivo del catálogo real (`GET {baseUrl}/models` en segundo plano), alta (`AGREGAR MODELO`) y baja (`QUITAR MODELO`) de modelos, y creación de proveedores (`NUEVO PROVEEDOR`). **AGREGAR RAPIDO** abre un asistente de 3 pasos con proveedores preconfigurados (NVIDIA, OpenRouter, Groq, OpenAI, DeepSeek, Mistral, Together), filtro del catálogo y selección múltiple. `EcApiKeys` guarda la clave en el **perfil del usuario de Windows** (nunca en el repositorio); `Get-ECApiKey` en el worker consulta ese perfil, la sesión y el equipo, en ese orden, para no exigir reiniciar la aplicación. Cada cambio se guarda con `EcApiConfig.SaveProviders`, que reescribe **solo** el arreglo `apiProviders` de `config/ec.config.json` (deja una copia `.bak` y valida el JSON antes y después de escribir). Un modelo configurado que el proveedor ya no lista queda marcado como tal.
+- **Descarga de modelos** (pestaña **DESCARGAS**): lista el catálogo curado de `config/model-catalog.json` con filas altas de dos líneas (`OnDrawDownloadEntry`, `ItemHeight = 48`) donde se ven nombre, cuantización, parámetros, tamaño, contexto, licencia y badge `[OK]`/`[YA]`/`[VRAM]`. La ventana detecta la VRAM disponible vía WMI (`GetAvailableVRAM`) y marca cada modelo como `[OK] Compatible`, `[!] Requiere mas VRAM` o `[YA] Instalado`. La VRAM estimada se calcula sobre el **tamaño real del archivo** más un 15 % de margen para el contexto KV y los buffers de llama.cpp (`EstimateVRAM`). Al pulsar **DESCARGAR** se invoca `scripts/Descargar-Modelo.ps1`, que verifica tamaño y SHA-256 contra Hugging Face; al terminar, `Get-ECModelCatalog` descubre el archivo nuevo en `models/` y aparece en `/models` sin tocar `models.json`.
 
 > `models.json` y el catálogo no son lo mismo: `models.json` describe los modelos **ya instalados** (rutas locales), mientras que `config/model-catalog.json` lista modelos **descargables** con repositorio y archivo verificados. Una entrada sin `repo` o sin `file` se descarta: no se aceptan rutas inventadas.
 - El control de sonido sigue disponible globalmente con `Ctrl+M` desde cualquier parte de la aplicación.

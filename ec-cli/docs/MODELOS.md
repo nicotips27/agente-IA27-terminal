@@ -72,6 +72,10 @@ Los selectores usan IDs `provider/model`, como OpenCode. El proveedor incluido e
 Los metadatos opcionales (nombre, contexto, licencia, cuantización y capacidades) viven en
 `config/models.json`; los GGUF que no estén catalogados también aparecen con metadatos inferidos.
 
+> La ventana gráfica de modelos (`Ctrl+K` o el chip del composer) usa exactamente los mismos IDs que
+> la consola: cruza los GGUF de `models/` con `config/models.json` y toma el ID del catálogo, no el
+> nombre del archivo. Por eso lo que se ve en la ventana es lo que `/model` puede resolver.
+
 Dentro del selector:
 
 - `*` marca el modelo activo.
@@ -80,6 +84,38 @@ Dentro del selector:
 - Los modelos usados recientemente aparecen primero.
 - Un modelo dividido (`-00001-of-00002.gguf`) se muestra como una sola entrada y suma el tamaño de
   sus shards.
+
+En la ventana gráfica el modelo activo se marca con `*` en el nombre, la ventana se cierra con
+**CANCELAR**, con la **X** de la cabecera o con `Esc`, y el botón **CONFIGURAR MODELOS API** abre la
+configuración para administered los modelos remotos.
+
+## Agregar modelos API desde Configuración
+
+Los modelos remotos se administran desde **Configuración → Modelos API** (o desde el botón
+**CONFIGURAR MODELOS API** del selector de modelos):
+
+1. Elegí el proveedor en el combo (NVIDIA, OpenRouter, Groq, ...). La ventana muestra si la clave
+   de su variable de entorno está disponible.
+2. Pegá la clave en **Clave de API** y pulsá **GUARDAR** (o directamente
+   **ACTUALIZAR DESDE PROVEEDOR**, que también la guarda). **OBTENER CLAVE** abre la página
+   oficial del proveedor; **OLVIDAR** la borra del perfil de Windows.
+3. Pulsá **ACTUALIZAR DESDE PROVEEDOR**: la GUI consulta `GET {baseUrl}/models` y carga la lista
+   real de modelos del proveedor.
+4. Elegí el ID en el combo (o escribilo), completá nombre y contexto, y pulsá **AGREGAR MODELO**.
+5. **QUITAR MODELO** borra el modelo elegido de la lista de configurados.
+
+Para el camino más corto, usá **AGREGAR RAPIDO**: asistente de 3 pasos (proveedor → clave →
+modelos) con búsqueda y selección múltiple. Trae NVIDIA, OpenRouter, Groq, OpenAI, DeepSeek,
+Mistral y Together preconfigurados, y acepta otro proveedor compatible OpenAI con URL base y
+variable de entorno propias.
+
+Cada cambio se guarda en `config/ec.config.json` reescribiendo solo la sección `apiProviders` (se
+deja una copia `ec.config.json.bak`) y el modelo nuevo aparece al instante en el selector. La clave
+**no** se escribe en el repositorio: se guarda en el perfil del usuario de Windows para que el
+worker la vea sin reiniciar.
+
+Un modelo configurado que el proveedor ya no lista queda marcado como
+`(el proveedor ya no lo lista)` al lado de su ID.
 
 Cambiar de modelo reinicia solamente el `llama-server` local; no cierra la consola. Si el modelo
 nuevo falla al iniciar, EC CLI intenta restaurar el modelo anterior.

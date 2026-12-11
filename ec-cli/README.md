@@ -214,10 +214,34 @@ de scroll que producía un repintado por cada token.
 - **Paleta de comandos**: `Ctrl+P` abre un buscador modal con comandos agrupados por categoría, filtrado instantáneo y navegación con flechas, `Enter` y `Esc`.
 - **Ventana de ayuda**: el botón **Ayuda** y `Ctrl+/` abren una ventana modal en lugar de escribir en la consola. Lista atajos, comandos y herramientas con texto seleccionable y copiable (`Ctrl+C`, `Ctrl+A`, menú contextual), botones **Copiar todo** y **Copiar selección**, filtro instantáneo y doble clic (o botón **Insertar**) para dejar el comando elegido en el campo de entrada, listo para ejecutarlo.
 - **Avisos de sonido heredados de IA27 Terminal**: la GUI reproduce los dos WAV originales de `notificacion/` al terminar una respuesta, cuando pide un permiso o entrada, y ante errores del worker. La reproducción es asíncrona y no bloquea el streaming. El botón **Configuración** de la barra lateral abre una ventana modal con el control de sonido (también `Ctrl+M` alterna el sonido desde cualquier parte).
-- **Ventana de configuración**: desde el botón **Configuración** se accede a una ventana modal con:
-  - Toggle de avisos sonoros (con estado visible).
-  - Lista de modelos descargables desde `config/model-catalog.json`, con detección automática de VRAM, VRAM estimada por modelo y estado (`[OK] Compatible`, `[!] Requiere mas VRAM`, `[YA] Instalado`).
-  - Botón de descarga que ejecuta `scripts/Descargar-Modelo.ps1` en segundo plano con verificación de SHA-256; el modelo recién bajado aparece solo en `/models`.
+- **Ventana de configuración**: desde el botón **Configuración** se accede a una ventana modal
+  reorganizada en tres pestañas (**GENERAL**, **MODELOS API** y **DESCARGAS**), para que cada
+  tema use toda la ventana:
+  - **GENERAL**: estado actual (modelo activo, tipo de motor, rutas, cantidad de GGUF y
+    proveedores API), avisos de sonido, accesos directos y atajos útiles.
+  - **MODELOS API**: selector de proveedor, campo de **Clave de API** con botones
+    `VER` / `GUARDAR` / `OLVIDAR`, consulta en vivo del catálogo real del proveedor
+    (`ACTUALIZAR DESDE PROVEEDOR` → `GET {baseUrl}/models`) y alta de modelos
+    (`AGREGAR MODELO`). La clave se guarda en el **perfil del usuario de Windows** (nunca en
+    el repositorio) para que el worker la use sin reiniciar. `OBTENER CLAVE` abre la página
+    oficial del proveedor. El combo muestra **nombre (id) [contexto]** y al elegir uno
+    auto-rellena nombre y contexto.
+  - **AGREGAR RAPIDO**: asistente en 3 pasos (proveedor → clave → modelos). Trae NVIDIA,
+    OpenRouter, Groq, OpenAI, DeepSeek, Mistral y Together preconfigurados; permite filtrar
+    el catálogo y **marcar varios modelos a la vez**. También admite otro proveedor
+    compatible OpenAI indicando URL base y variable de entorno. Cada cambio se guarda en
+    `config/ec.config.json` reescribiendo **solo** la sección `apiProviders` (con copia
+    `.bak`) y los modelos agregados aparecen al instante en el selector de modelos.
+  
+  - **Compatibilidad NVIDIA y otros proveedores OpenAI**: la pestaña funciona con cualquier
+    endpoint compatible OpenAI (OpenRouter, Groq, **NVIDIA** `https://integrate.api.nvidia.com/v1`,
+    Together, etc.). Soporta respuestas con claves `data`, `models`, y extrae automáticamente
+    nombre, id y contexto (`context_length`, `max_context_length`, `context`).
+  - **DESCARGAS**: lista de modelos descargables desde `config/model-catalog.json`, con detección
+    automática de VRAM, VRAM estimada por modelo y estado (`[OK] Compatible`,
+    `[!] Requiere mas VRAM`, `[YA] Instalado`). Botón de descarga que ejecuta
+    `scripts/Descargar-Modelo.ps1` en segundo plano con verificación de SHA-256; el modelo
+    recién bajado aparece solo en `/models`.
 
 ## Modelos locales y por API
 
@@ -239,13 +263,22 @@ Se configura en `config/ec.config.json`:
     "models": [
       { "id": "qwen/qwen3-coder", "name": "Qwen3 Coder", "context": 262144, "tools": true, "license": "..." }
     ]
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA",
+    "baseUrl": "https://integrate.api.nvidia.com/v1",
+    "apiKeyEnv": "NVIDIA_API_KEY",
+    "models": []
   }
 ]
 ```
 
 - `mode`: `local` arranca el motor portable; `api` habla por HTTPS con el proveedor elegido.
-- La clave se lee **solo** de la variable de entorno (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, ...) y
-  nunca se guarda en el repositorio.
+- La clave se lee de la variable de entorno (`OPENROUTER_API_KEY`, `GROQ_API_KEY`,
+  `NVIDIA_API_KEY`, ...). La GUI la guarda en el **perfil del usuario de Windows** cuando la
+  pegás en Configuración; el worker la resuelve desde ahí aunque ya esté iniciado. Nunca se
+  escribe en el repositorio ni en `config/ec.config.json`.
 - Los modelos API entran al mismo catálogo que los locales: `/models`, `/model`, `/use` y los
   selectores los tratan igual.
 
@@ -255,7 +288,18 @@ El campo de mensaje muestra un **chip con el modelo activo y su tipo** (`[local]
 Pulsarlo —o `Ctrl+K`— abre el selector rápido: buscador, filtro «solo con clave lista», insignia
 `LOC`/`API` por fila, contexto o tamaño y el estado de la clave. Al elegir uno se envía
 `/model <id>` al worker, que cambia de modelo sin tocar el contrato del bridge.
-- **Composer más claro**: campo para mensaje o comando, ayudas para `Enter`, `Shift+Enter` y adjuntos `@archivo`, con foco destacado en azul. Las sugerencias **Analizar proyecto**, **Revisar seguridad** y **Explicar código** rellenan el mensaje sin enviarlo automáticamente.
+
+- **Solo modelos que existen**: la lista se arma con los GGUF realmente presentes en `models/`
+  (con los metadatos de `config/models.json`: nombre, contexto, licencia, cuantización) y con los
+  modelos API declarados en `config/ec.config.json`. Los ids son los mismos que usa el worker
+  (`local/<id-catalogo>`, `<proveedor>/<modelo>`), así que `/model` siempre resuelve.
+- **Se cierra siempre**: botón **CANCELAR**, botón **X** en la cabecera, tecla `Esc` y `Doble clic`
+  o `Enter` para usar el modelo. **CONFIGURAR MODELOS API** abre la configuración y recarga la
+  lista sin cerrar la ventana.
+- **Composer amplio y usable**: 230–280 px de alto, placeholder «Escribe a EC…», texto de 11 pt,
+  contador de caracteres y scroll vertical para mensajes largos. `Enter` envía, `Shift+Enter`
+  hace un salto de línea. Las sugerencias **Analizar proyecto**, **Revisar seguridad** y
+  **Explicar código** rellenan el mensaje sin enviarlo automáticamente.
 - **Botón ENVIAR ↔ DETENER**: mientras el modelo genera, el botón cambia a "DETENER" (rojo) y permite interrumpir la generación enviando una señal de cancelación al worker.
 - **Scroll estable sin temblor**: la consola guarda la posición exacta en píxeles (`EM_GETSCROLLPOS`) antes de cada lote y la restaura (`EM_SETSCROLLPOS`) si el usuario subió a leer historial. Volver al fondo reanuda el seguimiento de la cola. `/help` y respuestas largas ya no hacen subir/bajar la ventana.
 - **Indicador "PENSANDO..."**: animación con puntos pulsantes en la cabecera de la consola mientras el modelo responde.

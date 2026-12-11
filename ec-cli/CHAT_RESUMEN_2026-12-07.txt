@@ -1,0 +1,116 @@
+================================================================================
+CHAT EC.CLI — Resumen de cambios (2026-12-07)
+================================================================================
+
+PROBLEMA REPORTADO
+------------------
+1. La ventana "Cambiar de modelo" (Ctrl+K o click en el chip del composer) no se
+   podía cerrar: CANCELAR no hacía nada y no había forma de salir.
+2. Mostraba modelos que "no existen": 3 de 6 modelos locales usaban ids con el
+   nombre del archivo en vez del id del catálogo del worker, y /model fallaba.
+3. Los modelos API no se podían agregar desde la interfaz de configuración.
+4. La lista de modelos descargables salía en blanco.
+
+CAUSA RAÍZ ENCONTRADA
+---------------------
+1. EC.GuiModels.cs: el FlowLayoutPanel de botones usaba Dock = Bottom dentro de
+   la fila de detalle (54 px). Su alto por defecto (100 px) no entraba, así que
+   WinForms lo ubicaba en Y = -52: los botones quedaban 52 px por encima de su
+   fila, encima de la lista, y la ListBox (antes en z-order) quedaba por delante.
+   El clic lo recibía la lista, nunca el botón. El detailLabel además quedaba
+   con altura 0.
+2. ReadAvailableModels() no leía config/models.json (el comentario decía que sí)
+   y armaba el id con el nombre del archivo, que no coincide con el id del
+   Get-ECModelCatalog del worker (local/... vs local/<clave-catalogo>).
+3. No existía ninguna UI para apiProviders ni para models[] en SettingsDialogForm.
+4. modelListBox estaba en OwnerDrawFixed sin evento DrawItem: las filas no se
+   dibujaban.
+
+ARCHIVOS MODIFICADOS
+--------------------
+ec-cli/src/launcher/EC.GuiModels.cs
+  - Layout corregido: cabecera 58 / búsqueda 42 / lista % / detalle 74 / botones 46
+    / pie 26. Los botones en su PROPIA fila, Dock = Right con AutoSize.
+  - Botón X en la cabecera + OnKeyDown maneja Escape -> CloseWithCancel().
+  - Botón CONFIGURAR MODELOS API abre Configuración y recarga la lista.
+  - ReadAvailableModels() ahora lee config/models.json (metadatos por archivo,
+    id = clave del catálogo), suma tamaño de shards, contexto por defecto de
+    config/ec.config.json, y lee proveedores API con EcApiConfig.ReadProviders().
+    Orden idéntico a Get-ECModelCatalog. Modelo activo marcado con "*".
+
+ec-cli/src/launcher/EC.GuiApiModels.cs (NUEVO)
+  - EcApiProviderInfo / EcApiModelInfo / EcApiModelList.
+  - EcApiConfig.ReadProviders() lee apiProviders de config/ec.config.json.
+  - EcApiConfig.SaveProviders() reescribe SOLO apiProviders (copia .bak, valida
+    JSON antes y después) y nunca toca las claves.
+  - EcApiConfig.FetchProviderModels() consulta GET {baseUrl}/models con la clave
+    del entorno (TLS 1.2 explícito, timeout 25 s).
+  - EcApiConfig.FormatContext() formatea el contexto igual que el worker.
+
+ec-cli/src/launcher/EC.GuiLauncher.cs
+  - ShowModelPicker() usa nuevo constructor (pasa modelo activo + acción
+    configurar), ya no impide abrir sin modelos.
+  - SettingsDialogForm: nueva sección "Modelos API" (combo proveedor + estado
+    clave, lista configurados, ACTUALIZAR DESDE PROVEEDOR, combo ID remoto,
+    nombre, contexto, AGREGAR MODELO, QUITAR MODELO, NUEVO PROVEEDOR, label
+    estado). Diálogo 760x660, 3 secciones.
+  - OnDrawDownloadEntry(): la lista de descargas ahora se dibuja.
+  - PromptForm reutilizada para pedir id, nombre, baseUrl, apiKeyEnv.
+
+ec-cli/scripts/Build-Launcher.ps1
+  - Compila EC.GuiApiModels.cs (EC.GUI.exe 499 KB).
+
+ec-cli/config/models.json
+  - Metadatos del modelo 1.5B instalado y ruta real del 7B Q4_K_M (archivo que
+    realmente instala el catálogo de descargas).
+
+ec-cli/tests/Run-Tests.ps1
+  - 26 aserciones nuevas: cierre del selector (CANCELAR/X/Esc), botones en fila
+    propia, ids del catálogo, sección de modelos API, dibujado de la lista de
+    descargas, paridad de ids y cobertura de metadatos de los GGUF instalados.
+
+Documentación:
+  - ec-cli/diseño.txt (secciones 3.2, 3.3, 8.1, 8.2, 12, 13, 15 actualizadas)
+  - docs/ARQUITECTURA.md (selector y modelos API)
+  - docs/MODELOS.md (cómo agregar modelos API desde Configuración)
+  - README.md (ventana de configuración y selector actualizados)
+  - bitacora.txt (nueva entrada completa)
+
+VERIFICACIÓN
+------------
+- tests/Run-Tests.ps1: 513 PASS / 0 FAIL (antes 487 PASS).
+- Harness C#: CANCELAR, X de la cabecera y Esc cierran el diálogo (ShowDialog
+  devuelve Cancel sin cierre forzado). El control más profundo bajo el cursor
+  es el propio botón.
+- Harness de catálogo: GUI 13 entradas = Worker 13 entradas, ids idénticos
+  modelo por modelo.
+- Harness de config: alta/baja de modelo API de prueba -> ec.config.json byte
+  a byte igual tras el ciclo.
+- Consulta real a proveedores: OpenRouter 428 modelos, Groq 11; los 7 modelos
+  configurados siguen disponibles.
+- Build limpio: EC.GUI.exe 499 KB, arranca sin errores (data/gui-error.log = 0).
+
+COMANDOS EJECUTADOS
+-------------------
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
+Harness de layout (C#): geometría de botones + control bajo el clic
+Harness de catálogo: comparación ids GUI vs Worker
+Harness de config: ciclo alta/baja modelo API -> archivo idéntico
+Consulta real a proveedores: OpenRouter 428, Groq 11
+
+PENDIENTE VALIDACIÓN MANUAL
+---------------------------
+1. Abrir EC.GUI.exe -> Ctrl+K: comprobar CANCELAR, X y Esc.
+2. Elegir modelo local con nombre de archivo (ej. Qwensploit 9B) y confirmar
+   que el worker lo acepta.
+3. Configuración -> Modelos API -> ACTUALIZAR DESDE PROVEEDOR, agregar un modelo
+   y comprobar que aparece en Ctrl+K.
+
+ESTADO GIT
+----------
+Sin commit, sin push. Cambios en working tree.
+
+================================================================================
+FIN DEL RESUMEN
+================================================================================

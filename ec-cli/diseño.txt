@@ -1,0 +1,705 @@
+================================================================================
+EC CLI — DOCUMENTO DE DISEÑO DE INTERFAZ (v2026-12-07)
+================================================================================
+
+Este documento describe de forma exhaustiva la interfaz gráfica (WinForms), la
+consola, los atajos, los diálogos, los controles personalizados y el sistema
+visual del proyecto EC CLI. Sirve como referencia única para mantenimiento,
+extensiones y auditoría de la capa de presentación.
+
+--------------------------------------------------------------------------------
+1. ARQUITECTURA DE PRESENTACIÓN
+--------------------------------------------------------------------------------
+
+EC CLI tiene dos front-ends sobre el mismo worker PowerShell (scripts/Start-EC.ps1):
+
+  +-------------------------+        Named Pipe (JSON)       +-------------------------+
+  | Interfaz WinForms       | <----------------------------> | Consola                 |
+  | EC.GUI.exe              |                                | EC.exe / EC.cmd         |
+  +-------------------------+                                +-------------------------+
+          ^                                                        ^
+          |                                                        |
+          v                                                        v
+  +---------------------------------------------------------------------------------+
+  | Worker PowerShell (scripts/Start-EC.ps1 -> EC.REPL.psm1)                       |
+  |  - Agentes, herramientas, permisos, sesiones, RAG, compactación, snapshots     |
+  +---------------------------------------------------------------------------------+
+
+La GUI no implementa lógica del agente: arranca el worker, crea un NamedPipeServer
+con nombre aleatorio + nonce de sesión, y traduce la UI a mensajes JSON. El
+worker conecta como cliente y ejecuta el REPL.
+
+--------------------------------------------------------------------------------
+2. VENTANA PRINCIPAL (MainForm — EC.GuiLauncher.cs)
+--------------------------------------------------------------------------------
+
+Layout (TableLayoutPanel, 4 filas):
+
+  Fila 0: Chrome propio (controles rojo/ámbar/verde + título)
+  Fila 1: Área principal (TableLayoutPanel 2 columnas)
+          Col 0 (80%): Sidebar (218 px) + Área de conversación
+          Col 1 (20%): Panel de estado + Composer
+  Fila 2: Barra de estado (ToolStrip)
+  Fila 3: Composer (campo de mensaje + chip de modelo + botón ENVIAR)
+
+2.1 Chrome propio (FormBorderStyle.None)
+---------------------------------------
+- Controles de ventana dibujados a mano (EcWindowButton): rojo (cerrar), ámbar
+  (minimizar), verde (maximizar).
+- Arrastre nativo: ReleaseCapture + WM_NCLBUTTONDOWN (HTCAPTION).
+- Redimensionado nativo: WM_NCHITTEST con zonas HTLEFT/HTRIGHT/HTBOTTOM...
+- MaximizedBounds respeta la barra de tareas; DWM redondea esquinas en Win10/11.
+- Ícono de marca multi-tamaño (16–256 px) generado por scripts/New-ECIcon.ps1.
+
+2.2 Barra lateral (Sidebar, 218 px)
+-----------------------------------
+FlowLayoutPanel vertical con secciones (EcSidebarSection) y botones
+(EcSidebarButton) que dibujan iconos vectoriales (EcGlyphKind):
+
+  [Conversación]  Ctrl+1  -> enfoca el campo de entrada
+  [Workspace]     Ctrl+2  -> WorkspacePickerForm (nativo)
+  [Modelos]       Ctrl+3  -> ModelPickerForm (nativo, igual que Ctrl+K)
+  [Agente]        Ctrl+4  -> AgentPickerForm (nativo, igual que /agent)
+  ──────────────────────────────────────────────
+  [Configuración]         -> abre SettingsDialogForm (Ctrl+K abre el picker rápido)
+  [Ayuda]         Ctrl+/  -> abre HelpDialogForm
+  [Sonido: ON/OFF]        -> se movió a la ventana de Configuración
+
+Cada botón: ícono vectorial (Chat, Folder, Cube, User, Gear, Question),
+hint de atajo, tooltip, estados hover/pressed/focus, esquinas redondeadas,
+acento cian en selección.
+
+2.3 Área de conversación
+------------------------
+EcCardPanel con esquinas redondeadas, contiene:
+
+  Cabecera:  Logo (EcBrandMark) + título "EC CLI" + botones Copiar / Exportar
+  Terminal:  RichTextBox (consoleBox) con:
+             - WordWrap = true, HideSelection = false, ShortcutsEnabled = true
+             - Scroll inteligente (EM_GETSCROLLPOS/EM_SETSCROLLPOS + GetScrollInfo)
+             - Lotes de 120 ms (consoleFlushTimer) para evitar parpadeo
+             - Coloreo por rangos (ConsoleColorRun) tras cada AppendText
+             - Menú contextual: Copiar selección, Copiar todo, Exportar, Limpiar
+  Pie:       Barra de pensamiento (thinkingLabel + timer 140 ms) +
+             indicador de modelo/agent/workspace/red
+
+2.4 Barra de estado (ToolStrip, docking Bottom)
+-----------------------------------------------
+Elementos (ToolStripStatusLabel con Spring donde corresponde):
+
+  [AGENTE  codigo          ]  [MODELO  local/qwen2.5-coder...  ]
+  [WORKSPACE C:\...\ec-cli ]  [RED  ON  |  NET  local  ]
+
+Colores: agente en cian, modelo en cian brillante al cambiar, workspace gris,
+red verde/rojo según estado. Tooltips con info completa.
+
+2.5 Composer (fila 3 del layout principal)
+------------------------------------------
+El composer usa 230–280 px (min(230, alto/3) con tope en 280), para dejar 4–5
+lineas visibles de texto. EcCardPanel con TableLayoutPanel (4 filas):
+
+  Fila 0 (32 px):  Chip de modelo [MODELO: local/qwen2.5-coder... [local]]
+                   Click -> abre ModelPickerForm (Ctrl+K)
+                   Color: cian (local) / verde (API). A la derecha: "Modo local o
+                   API | Ctrl+K".
+  Fila 1 (resto):  Campo de mensaje (inputBox, TextBox multilinea, 11pt)
+                   - Enter = enviar, Shift+Enter = nueva linea
+                   - ScrollBars = Vertical: los mensajes largos no se recortan
+                   - BorderColor cian en foco
+                   - Placeholder superpuesto "Escribe a EC..." (inputPlaceholder),
+                     se oculta en cuanto hay texto
+                   - MaxLength 16384, contador "N / 16384 caracteres" (inputCounter)
+  Fila 2 (24 px):  Hint "Enter para enviar | Shift+Enter nueva linea | @archivo
+                   para adjuntar" (izquierda) + contador de caracteres (derecha)
+  Fila 3 (30 px):  Acciones rapidas (AddQuickAction): Analizar proyecto, Revisar
+                   seguridad, Explicar codigo (botones secundarios que rellenan
+                   el prompt)
+
+Boton ENVIAR / DETENER (columna derecha, Dock=Bottom, alto 52): Primario cian ->
+DETENER (rojo) durante generacion. Click ENVIAR -> OnSendClick -> QueueCommand.
+Click DETENER -> CancelGeneration -> envía JSON `cancel` al worker.
+
+Detalle de foco: OnInputKeyDown marca e.Handled/suppressed en Enter para que el
+atajo no se pierda cuando el foco está en el campo; Ctrl+K, Ctrl+P y el resto se
+gestionan en OnKeyDown de MainForm (KeyPreview).
+
+--------------------------------------------------------------------------------
+3. DIÁLOGOS MODALES (heredan de EcDialogForm -> ApplyNativeDarkTitleBar)
+--------------------------------------------------------------------------------
+
+3.1 HelpDialogForm (EC.GuiHelp.cs) — Ctrl+/ o botón Ayuda
+---------------------------------------------------------
+Ventana sin marco, 820x600, centrada en padre.
+
+  Header:  "Ayuda de EC CLI" + subtítulo cian
+  Filtro:  TextBox ">" + placeholder, filtrado instantáneo (ApplyFilter)
+  Cuerpo:  RichTextBox de solo lectura, ShortcutsEnabled, HideSelection=false
+           - Contenido: Atajos + Comandos por categoría + Comandos personalizados
+           - Formato monoespaciado (Consolas 9.5pt), columnas alineadas
+  Pie:     Contador "N comandos" / "M de N coincidencias"
+           Botones: COPIAR TODO (primario), COPIAR SELECCION, INSERTAR, CERRAR
+           Hint: "Doble clic/Enter inserta | Ctrl+C copia línea | Esc cierra"
+  Menú contextual: Copiar selección, Copiar línea, Copiar todo, Seleccionar todo,
+                   Insertar comando
+  Atajos:  Esc=cierra, Enter/Shift+Enter=inserta, Ctrl+C=copiar (sel o línea),
+           Ctrl+A=seleccionar todo, Ctrl+Enter=inserta, flechas=navega lista
+  Datos:   Reutiliza Get-ECCommandCatalog() + sección Atajos hardcodeada.
+           Selección devuelve comando -> GUI escribe en inputBox y enfoca.
+
+3.2 SettingsDialogForm (EC.GuiLauncher.cs) — botón Configuración
+---------------------------------------------------------------
+Ventana 900x680 (minimo 820x620), centrada en padre. La configuracion se divide
+en tres pestanas propias (EcActionButton, no TabControl nativa) para que cada
+tema use toda la ventana y no quede todo apiñado:
+
+  Pestanas: GENERAL | MODELOS API | DESCARGAS
+           SelectSettingsPage(index) muestra un panel y oculta los otros dos.
+
+  A) GENERAL (avisos y estado)
+     - CheckBox "Activar avisos sonoros" (estado = EcNotificationSound.Enabled)
+     - Label de estado dinámico (verde/gris) + hint "Ctrl+M alterna"
+     - Cambio -> ToggleNotificationSound() -> PlayCompleted si se activa
+
+  B) MODELOS API (nueva: los modelos remotos se administran desde la GUI)
+     - Combo de proveedor (apiProviders de config/ec.config.json) + estado de la clave
+       (verde "Clave lista (OPENROUTER_API_KEY)" / ambar "Falta clave (...)")
+     - Lista de modelos configurados (OwnerDrawFixed, ItemHeight=46,
+       OnDrawApiModelEntry): dos lineas por fila con badge API, estado de clave,
+       id remoto, nombre, contexto y licencia. Los que el proveedor ya no lista
+       quedan marcados "(el proveedor ya no lo lista)".
+     - Botón ACTUALIZAR DESDE PROVEEDOR -> consulta GET {baseUrl}/models con la clave
+       del entorno (hilo aparte, la UI no se congela) y carga la lista real de modelos
+     - Combo editable con el ID remoto + campos Nombre y Contexto
+     - Botón AGREGAR MODELO -> agrega el modelo y guarda config/ec.config.json
+     - Botón QUITAR MODELO -> borra el modelo seleccionado y guarda
+     - Botón NUEVO PROVEEDOR -> pide id, nombre, baseUrl HTTPS y variable de entorno
+       de la clave (PromptForm) y crea el proveedor
+     - Guardado: EcApiConfig.SaveProviders reescribe SOLO la seccion apiProviders
+       (copia .bak + validacion del JSON antes y despues de escribir)
+     - Label de estado con el resultado de cada operacion
+
+  C) DESCARGAS (modelos locales compatibles)
+     - Boton "Actualizar lista" para releer config/model-catalog.json.
+     - Lista (OwnerDrawFixed, ItemHeight=48, OnDrawDownloadEntry) a la izquierda
+       con badge [OK]/[YA]/[VRAM] y dos lineas por fila: nombre, y luego
+       cuantizacion, parametros, tamano, contexto y licencia.
+         [OK]    Qwen2.5 Coder 3B Instruct   Q3_K_M 1644 MB 32768 ctx Apache-2.0
+         [YA]    Qwen2.5 Coder 1.5B Instruct Q4_K_M 1066 MB 32768 ctx Apache-2.0
+         [VRAM]  Qwen2.5 Coder 7B Instruct   Q4_K_M 4466 MB 32768 ctx Apache-2.0
+     - Detalle a la derecha (Label multilinea): nombre, repo, archivo, parámetros,
+       cuantización, contexto, licencia, VRAM estimada, estado
+     - Botón DESCARGAR MODELO SELECCIONADO (habilitado solo si no instalado)
+         -> DownloadSelectedModel() async:
+             * Ejecuta scripts/Descargar-Modelo.ps1 -Repo ... -File ...
+             * Redirige stdout/stderr al label de estado en tiempo real
+             * Al terminar (exit 0): refresca catálogo con /models list
+             * Marca Installed=true, Status="[YA] Instalado"
+     - Hint: "Selecciona un modelo y pulsa DESCARGAR. La descarga se realiza en
+             segundo plano."
+
+  Pie: Botón CERRAR (secundario, DialogResult.Cancel)
+
+Fuente de datos: config/model-catalog.json (repos y archivos verificados, no
+inventados). Estimación VRAM = sizeMB * 1.15 (margen KV/buffers). Detección
+VRAM real vía WMI (Win32_VideoController.AdapterRAM).
+
+3.3 ModelPickerForm (EC.GuiModels.cs) — Ctrl+K o click en chip del composer
+----------------------------------------------------------------------------
+Ventana sin marco, 720x520, centrada.
+
+  Header:  "Cambiar de modelo" + subtítulo + botón X (cierra la ventana)
+  Filtro:  TextBox + placeholder + CheckBox "Solo con clave lista"
+  Lista:   ListBox OwnerDrawFixed 34px, columnas:
+           [LOC/API] Nombre                          Id                    Contexto/Clave
+           [LOC]     Qwen2.5 Coder 7B Instruct        local/qwen2.5-c...    3.55 GB
+           [API]     Qwen3 Coder (gratis)            openrouter/qwen/...   262K ctx, clave OK
+  Insignia: LOC (cian) / API (verde) a la izquierda del nombre.
+            "*" delante del nombre del modelo activo.
+  Detalle: Label multilinea (repositorio, archivo, parámetros, cuantización,
+           contexto, licencia, VRAM estimada, estado)
+  Botones (fila propia, alineados a la derecha):
+           CONFIGURAR MODELOS API | USAR MODELO | CANCELAR
+  Pie:     "Doble clic o Enter usa el modelo | Esc o CANCELAR cierra | ..."
+
+  Cierre: CANCELAR, X de la cabecera y Esc (OnKeyDown -> CloseWithCancel).
+  Los botones viven en su PROPIA fila: antes se anclaban al fondo de la fila de
+  detalle, el FlowLayoutPanel (100px) desbordaba 52px hacia arriba, quedaba
+  debajo de la ListBox (que esta delante en z-order) y el clic nunca llegaba al
+  boton: la ventana no se cerraba.
+
+  Filtro "solo con clave lista" oculta modelos API sin clave en entorno.
+  Botón CONFIGURAR MODELOS API abre SettingsDialogForm y recarga la lista.
+  Datos: ReadAvailableModels() = metadatos de config/models.json + GGUF en models/
+         (escaneo de disco, ignora shards >1 y suma su tamaño) + catálogo API
+         (config/ec.config.json apiProviders, vía EcApiConfig.ReadProviders).
+         Los ids son los del worker (local/<id-de-models.json>, <provider>/<modelo>),
+         de modo que /model siempre resuelve.
+
+3.4 WorkspacePickerForm (EC.GuiWorkspaces.cs) — Ctrl+2 y boton Workspace
+-----------------------------------------------------------------------
+Ventana sin marco (misma estetica que ModelPickerForm), centrada en la ventana
+principal. Resuelve el viejo selector de consola, que obligaba a teclear numeros
+en una lista larga sin poder ver rutas completas ni filtrar.
+
+  Cabecera  "Cambiar de workspace" + subtitulo cian con la carpeta que se esta
+            explorando (EXPLORANDO / <ruta> / SESION: <actual>).
+  Buscador  Filtro por nombre o ruta (case-insensitive) + casilla "Incluir
+            subcarpetas anidadas", que agrega un segundo nivel de subcarpetas.
+  Lista     ListBox OwnerDrawVariable. Filas de carpeta (badge de grupo + nombre +
+            ruta completa + segunda linea con estado) y filas de encabezado de
+            grupo ("ACTUAL (2 CARPETAS)"), dibujadas con altura variable.
+            El orden de grupos es fijo: ACTUAL, RECIENTES, CARPETA PADRE, ATAJOS,
+            SUBCARPETAS.
+            - ACT   workspace activo de la sesion / carpeta que se explora (cian)
+            - REC   recientes, con "usada hace 3 dias" (verde)
+            - PAD   carpeta padre, para subir un nivel (gris)
+            - ATJ   atajos del sistema: perfil, Escritorio, Documentos,
+                    Imagenes, Descargas (ambar)
+            - SUB   subcarpetas de la carpeta abierta (gris oscuro)
+            Segunda linea por fila: "repo git | N subcarpetas | M archivos | usada
+            hace X" cuando la carpeta lo permite y existe.
+            El workspace activo se marca con "*" y se auto-selecciona al abrir.
+  Detalle   Tarjeta con la ruta completa elegida, grupo, estado (disponible /
+            NO EXISTE), si es repo git y el recuento de subcarpetas/archivos.
+  Ruta manual  Fila con TextBox (Consolas) + validador en vivo ("existe" en verde
+            / "no existe" en ambar) + boton USAR RUTA. Acepta comillas, "%VARS%"
+            de entorno y "~" (perfil del usuario). Ctrl+E enfoca el campo.
+  Acciones   SUBIR NIVEL | EXPLORAR CARPETA (FolderBrowserDialog nativo) |
+            USAR WORKSPACE (primario) | CANCELAR.
+  Pie        "Doble clic o Enter usa la carpeta | boton derecho: abrir, copiar,
+            entrar | Ctrl+E escribe una ruta | Esc cancela".
+
+  Doble clic / Enter: usa la carpeta seleccionada (el boton USAR WORKSPACE queda
+  deshabilitado si la carpeta no existe).
+  Flechas: se mueven saltando los encabezados de grupo.
+  Ctrl+U o SUBIR NIVEL: explora la carpeta padre sin cerrar la ventana; la
+  cabecera pasa a mostrar EXPLORANDO / <padre> / SESION: <workspace> para que
+  siempre se vea donde se esta parado.
+  Enter sobre un encabezado de grupo: baja a la primera carpeta del grupo.
+  Menu contextual (boton derecho): "Usar como workspace", "Ver subcarpetas de
+  esta carpeta" (navegar sin cerrar), "Abrir en el explorador", "Copiar ruta" y
+  "Pegar en ruta manual".
+  Esc / CANCELAR / X cierran sin cambiar nada.
+
+  Datos: ReadWorkspaceCandidates(raiz, sesion, anidar) arma la lista sin tocar el
+         worker: workspace de la sesion, recientes de data/ui-state.json (con su
+         fecha lastUsed), carpeta padre, atajos y subcarpetas (60 como maximo por
+         nivel, 20 anidadas por subcarpeta). Lee la raiz configurada de
+         config/ec.config.json -> workspace.roots como punto de partida.
+  Nombres duplicados: Windows puede tener dos "Desktop" (el local y el de
+  OneDrive). DisambiguateNames agrega el nombre del padre entre parentesis cuando
+  dos carpetas comparten nombre, para que las filas se distingan.
+
+  Puente: el bosquejo de la GUI tambien responde al selector del worker. El REPL
+  envia el evento 'select' con kind='workspace' y la GUI abre este mismo dialogo
+  poblado con las opciones del worker (ReadBridgeEntries), asi que escribir
+  /workspace a mano sigue funcionando y con la misma interfaz. Las rutas
+  elegidas fuera de la lista (explorador, campo manual o navegacion) se devuelven
+  con custom=true, y Invoke-ECGuiSelection las acepta como valor libre.
+
+3.6 AgentPickerForm (EC.GuiAgents.cs) — Ctrl+4 y boton Agente
+-------------------------------------------------------------
+Ventana sin marco, 760x560, misma estetica que los otros selectores. Antes el
+boton Agente y /agent abrian el SelectionForm generico (lista plana); ahora los
+dos caminos usan esta ventana.
+
+  Cabecera  "Cambiar de agente" + subtitulo con el agente activo.
+  Filtro    Busqueda por nombre, etiqueta o descripcion + casilla "Solo agentes
+            seleccionables" (marcada por defecto; al desmarcarla aparecen los
+            subagentes).
+  Lista     Una fila de dos lineas por agente (38 px):
+              [ALL] DESARROLLO        code      14 herramientas | temp 0.2
+                    Agente de codigo con acceso a lectura, edicion y comandos.
+            Insignia de modo: ALL (cian), PRI (verde), SUB (ambar).
+            El agente activo lleva "*" y se auto-selecciona al abrir.
+  Detalle   Nombre, descripcion, modo, herramientas (lista completa), temperatura
+            y un aviso cuando es subagente (el boton USAR AGENTE queda apagado).
+  Botones   USAR AGENTE (primario) | CANCELAR.
+  Teclas    Enter/doble clic usa, flechas navegan, Ctrl+L enfoca el filtro, Esc
+            cancela.
+
+  Datos: ReadAgents() lee config/agents.json (name, label, description, mode,
+         tools, temperature) sin tocar el worker, con el mismo orden que
+         Get-ECAgents: seleccionables primero y luego por nombre.
+  Puente: el REPL llama Select-ECMenuItem -Kind 'agent'; el launcher abre esta
+         misma ventana y responde el nombre del agente, que coincide con el valor
+         de la opcion del worker.
+
+3.7 CommandPaletteForm (EC.GuiPalette.cs) — Ctrl+P
+--------------------------------------------------
+Igual estética que ModelPickerForm, pero fuente: Get-ECCommandCatalog().
+Entrada: filtro instantáneo, navegación flechas, Enter=ejecuta comando,
+Esc=cierra. Detalle inferior: descripción + categoría. Footer con atajos.
+
+3.8 ConfirmationForm / SelectionForm / PromptForm (EC.GuiLauncher.cs)
+---------------------------------------------------------------------
+Heredan EcDialogForm -> barra de título nativa oscura.
+- ConfirmationForm: ícono ! amarillo, tarjeta de mensaje, botones CONFIRMAR
+  (primario) / CANCELAR (secundario, AcceptButton).
+- SelectionForm: filtro + ListBox OwnerDrawFixed (dos lineas por opcion: grupo y
+  nombre arriba, descripcion abajo) + detalle + botones. Es el selector generico
+  que sigue usando /models escrito a mano o cualquier seleccion que no tenga
+  ventana propia; antes concatenaba todo en una linea que se cortaba.
+  Las fuentes de las filas son campos del formulario y se liberan en Dispose
+  (no se crean fuentes por cada pintado).
+- PromptForm: label + TextBox (Consolas) + botones ACEPTAR/CANCELAR.
+
+--------------------------------------------------------------------------------
+4. SISTEMA VISUAL (EC.GuiTheme.cs)
+--------------------------------------------------------------------------------
+
+4.1 Paleta (EcTheme) — Modo oscuro macOS
+----------------------------------------
+  Background       #1C1C1E  (fondo ventana)
+  Surface          #2C2C2E  (tarjetas, paneles)
+  SurfaceRaised    #3A3A3C  (cabeceras, pies, inputs)
+  SurfaceHover     #48484A  (hover botones, filas)
+  Terminal         #1B1B1D  (consola, ListBox, inputs)
+  TitleBar         #1C1C1E  (barra de título nativa)
+  Sidebar          #242426  (barra lateral)
+  Cyan             #0A84FF  (acento principal)
+  CyanBright       #409CFF  (acento activo/foco)
+  CyanSubtle       #163A5F  (selección, hover suave)
+  Text             #F5F5F7  (texto principal)
+  Muted            #A1A1A6  (texto secundario)
+  MutedDim         #8E8E93  (placeholders, hints)
+  Border           #48484A  (bordes, divisores)
+  Success          #30D158  (estado OK, API)
+  Warning          #FFD60A  (advertencia)
+  Danger           #FF453A  (error, DETENER)
+  DangerBright     #FF6961  (hover DETENER)
+  OnAccent         #FFFFFF  (texto sobre acento)
+
+4.2 Controles personalizados
+----------------------------
+- EcCardPanel: Panel con esquinas redondeadas (CornerRadius=14), fondo Surface.
+- EcActionButton: Botón que dibuja su Text directamente (OnTextChanged), primario
+  (Cyan/OnAccent) o secundario (Surface/Text), estados hover/pressed/focus.
+- EcSidebarButton: Panel con selección redondeada (CyanSubtle), ícono
+  EcGlyphKind, hint de atajo a la derecha, tooltip.
+- EcWindowButton: Panel circular 12x12, rojo/ámbar/verde, hover/pressed.
+- EcGlyphs: Iconos vectoriales (Chat, Folder, Cube, User, Globe, Book,
+  List, Question, Bell, Gear) dibujados con Pen sobre bounds.
+- EcGraphics.RoundedRectangle: Path con esquinas redondeadas (radio configurable).
+
+4.3 Renderers oscuros nativos
+-----------------------------
+- EcProfessionalColorTable / EcToolStripRenderer: menús y ToolStrip oscuros.
+- ApplyNativeDarkMode(Control): DWMWA_USE_IMMERSIVE_DARK_MODE en RichTextBox
+  y ListBox -> barras de scroll oscuras.
+- ApplyNativeDarkTitleBar(Form): DWMWA_USE_IMMERSIVE_DARK_MODE en barra de
+  título de diálogos (Win10 1809+).
+
+4.4 Icono de marca (scripts/New-ECIcon.ps1)
+-------------------------------------------
+- Squircle (superelipse |x|^4.6 + |y|^4.6 = 1) gris grafito degradado.
+- Anillo acento degradado #0A84FF -> #5AC8FA.
+- Prompt `>_` vectorial (chevron + cursor) con estela suave.
+- Brillo superior suave (highlight 18% opacity).
+- Supermuestreo: pinta a 1024px, reduce con HighQualityBicubic a 16/24/32/
+  48/64/128/256.
+- Diseño compacto <48px: solo chevron grueso, anillo más grueso.
+- ICO sin compresión (DIB 32bpp + máscara AND vacía), válido XP-Win11.
+
+--------------------------------------------------------------------------------
+5. ATAJOS DE TECLADO (KeyPreview=true en MainForm, OnKeyDown)
+--------------------------------------------------------------------------------
+
+| Atajo        | Acción                                                          | Contexto         |
+|--------------|-----------------------------------------------------------------|------------------|
+| Ctrl+1       | Enfoca conversación (inputBox)                                  | Global           |
+| Ctrl+2       | WorkspacePickerForm (selector de ruta)                          | Global           |
+| Ctrl+3       | ModelPickerForm (selector de modelo)                            | Global           |
+| Ctrl+4       | AgentPickerForm (selector de agente)                            | Global           |
+| Ctrl+K       | Abre ModelPickerForm (selector rápido de modelo)                | Global           |
+| Ctrl+P       | Abre CommandPaletteForm                                         | Global           |
+| Ctrl+/       | Abre HelpDialogForm                                             | Global           |
+| Ctrl+L       | Limpia consola (/clear)                                         | Global           |
+| Ctrl+M       | Alterna avisos de sonido (ToggleNotificationSound)              | Global           |
+| Esc          | Cancela generación activa (envía JSON `cancel`)                 | Durante busy     |
+| Enter        | Envía mensaje (en inputBox)                                     | En composer      |
+| Shift+Enter  | Nueva línea (en inputBox)                                       | En composer      |
+| Ctrl+C       | Copiar selección (RichTextBox nativo)                           | En consola       |
+| Ctrl+Shift+C | Copiar todo (RichTextBox nativo)                                | En consola       |
+| Ctrl+S       | Exportar conversación                                           | En consola       |
+| Ctrl+A       | Seleccionar todo (en HelpDialogForm / ModelPickerForm)          | En diálogos      |
+| Flechas      | Navegar listas (paleta, ayuda, modelos, selectores)             | En diálogos      |
+
+En consola (EC.REPL): Ctrl+L limpia, Ctrl+P lista comandos, Shift+Tab cicla
+agentes primary/all.
+
+--------------------------------------------------------------------------------
+6. NOTIFICACIONES DE SONIDO (EC.GuiNotifications.cs)
+--------------------------------------------------------------------------------
+
+Archivos WAV heredados de IA27 Terminal (carpeta notificacion/):
+  - Notificaciones 1.wav       -> respuesta terminada (solo turnos de modelo)
+  - Notificaciones error.wav   -> permiso/selección/prompt/error del worker
+
+Reproducción: winmm!PlaySoundW con SND_ASYNC (no bloquea streaming).
+Fallback: MessageBeep si falta archivo o falla winmm.
+Control: Botón "Sonido: ON/OFF" en SettingsDialogForm + Ctrl+M global.
+Estado: completionNotificationPending (solo turnos reales, no /help).
+Al reactivar: PlayCompleted de muestra.
+
+--------------------------------------------------------------------------------
+7. FLUJO DE CAMBIO DE MODELO (Local <-> API)
+--------------------------------------------------------------------------------
+
+7.1 Desde la GUI
+----------------
+- Usuario pulsa chip [MODELO: ... [local]] o Ctrl+K -> ModelPickerForm.
+- Elige entrada -> GUI envía `/model <id>` (ej. `groq/openai/gpt-oss-20b`).
+  El id es el del catalogo del worker (ver 8.1), por eso siempre resuelve.
+- El selector se cierra con CANCELAR, con la X de la cabecera o con Esc.
+- CONFIGURAR MODELOS API abre la configuracion y recarga la lista del selector.
+- Worker resuelve en catálogo mixto (Get-ECModelCatalog) -> Set-ECActiveModel.
+- Set-ECActiveModel ramifica:
+    - Kind=api -> Set-ECApiModel: fija provider.mode='api', api, apiModel,
+      ctx; NO arranca proceso; devuelve status Kind=api.
+    - Kind=local -> Set-ECLocalModel / Set-ECProviderModel: para llama-server
+      anterior, arranca nuevo con modelo/ctx nuevos.
+- Publish-ECGuiState informa providerKind (local/api) y apiKeyReady.
+- Chip del composer y modelLabel en barra de estado se actualizan vía
+  evento `state` (providerKind, model).
+
+7.2 Desde la consola
+--------------------
+- `/model <id>` o `/use <id>` -> Invoke-ECModelSelection ->
+  Set-ECActiveModel (misma ramificación).
+- `/models` lista catálogo mixto con indicador [local] / [API] y estado clave.
+
+--------------------------------------------------------------------------------
+8. CATÁLOGOS DE MODELOS
+--------------------------------------------------------------------------------
+
+8.1 Modelos locales (config/models.json + escaneo models/)
+----------------------------------------------------------
+- models.json: metadatos de los GGUF ya instalados (nombre, archivo, contexto,
+  cuantización, licencia, tools).
+- Escaneo en tiempo real: Get-ECModelCatalog recorre models/, agrupa shards
+  (`-00001-of-NNNNN.gguf`), calcula tamaño total, resuelve metadatos del JSON.
+- Id: `local/<modelId>` (p. ej. `local/qwen2.5-coder-7b-instruct-q3_k_m`).
+  El `modelId` es la CLAVE de models.json (no el nombre del archivo): la GUI
+  (ModelPickerForm.ReadAvailableModels) replica esta regla, cruza los GGUF de
+  models/ con models.json por nombre de archivo y muestra el mismo id que el
+  worker. Antes la GUI armaba el id con el nombre del archivo y 3 de 6 modelos
+  locales no existian en el catalogo del worker (`/model` fallaba).
+- Kind = "local", Path = ruta relativa, SizeLabel = "3.55 GB".
+
+8.2 Modelos API (config/ec.config.json -> apiProviders[])
+---------------------------------------------------------
+Cada proveedor:
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "apiKeyEnv": "OPENROUTER_API_KEY",
+    "models": [
+      { "id": "qwen/qwen3-coder", "name": "Qwen3 Coder",
+        "context": 262144, "tools": true, "license": "..." }
+    ]
+  }
+
+En catálogo mixto (Get-ECModelCatalog):
+  - Entradas API: Kind="api", Id="openrouter/qwen/qwen3-coder",
+    ProviderName="OpenRouter", ApiKeyEnv, BaseUrl, ApiKeyReady (bool),
+    ContextLabel="262K ctx", SizeLabel="API", License.
+  - Entradas locales: Kind="local", Path, SizeLabel, etc.
+  - Orden: Kind, ProviderName, Name, ModelId (la GUI usa el mismo orden).
+
+Gestion desde la GUI (EC.GuiApiModels.cs, EC.GuiApiQuickAdd.cs + SettingsDialogForm):
+  - Lectura: EcApiConfig.ReadProviders() -> proveedores y modelos del config.
+  - Clave: EcApiKeys.Get/Save/Forget. Se guarda en el perfil del usuario de
+    Windows (EnvironmentVariableTarget.User), nunca en el proyecto. El worker
+    usa Get-ECApiKey (User -> Process -> Machine) para verla sin reiniciar.
+  - Consulta real: EcApiConfig.FetchProviderModels() -> GET {baseUrl}/models;
+    guarda el resultado en Entries (no en la lista calculada Ids), ordena y
+    deduplica. La lista que devuelve el proveedor es la que se ofrece para
+    agregar, y los modelos configurados que ya no lista quedan marcados.
+  - AGREGAR RAPIDO: asistente de 3 pasos con NVIDIA, OpenRouter, Groq, OpenAI,
+    DeepSeek, Mistral, Together u otro compatible OpenAI; filtro, seleccion
+    multiple y pagina oficial de claves (OBTENER CLAVE).
+  - Escritura: EcApiConfig.SaveProviders() reescribe SOLO el arreglo
+    apiProviders (copia .bak, valida el JSON antes y despues) y nunca escribe claves.
+
+Validaciones en pruebas:
+  - Todo proveedor: baseUrl HTTPS, apiKeyEnv no vacía, al menos 1 modelo.
+  - Todo modelo: context > 0.
+  - Nada de `repoMap` hardcodeado; todo sale de config.
+  - Sin ids repetidos en el catalogo y todo GGUF instalado con metadatos o
+    entrada de descarga.
+
+8.3 model-catalog.json (solo descarga)
+--------------------------------------
+Para SettingsDialogForm -> descarga de modelos nuevos.
+Entradas con repo real, archivo real, sizeMB verificado, contexto, licencia.
+VRAM estimada = sizeMB * 1.15. Estado: [OK] Compatible / [!] Requiere+VRAM /
+[YA] Instalado (comprueba models/).
+
+--------------------------------------------------------------------------------
+9. ESTADO PÚBLICADO A LA GUI (evento `state` JSON)
+--------------------------------------------------------------------------------
+
+Campos que envía el worker tras cada cambio relevante:
+
+  {
+    "type": "state",
+    "agent": "code",
+    "model": "local/qwen2.5-coder-7b-instruct-q3_k_m",
+    "workspace": "C:\\Users\\...\\ec-cli",
+    "network": "ON",
+    "web": "ON",
+    "providerPid": 12345,
+    "providerKind": "local",          // "local" | "api"
+    "apiKeyReady": true               // solo en modo api
+  }
+
+MainForm recibe en case "state": actualiza agentLabel, modelLabel,
+workspaceLabel, networkLabel, providerKind, activeModel, UpdateModelChip().
+
+--------------------------------------------------------------------------------
+10. BARRA DE PROGRESO / INDICADORES VISUALES
+--------------------------------------------------------------------------------
+
+- Thinking: label "PENSANDO..." + timer 140ms que anima "PENSANDO", "PENSANDO.",
+  "PENSANDO..", "PENSANDO..." (thinkingFrame 0-3).
+- Scroll estable: 0 rebotes verificados (harness 40+30 muestras).
+- Copiar/Exportar: botones en cabecera + menú contextual + atajos.
+- Chip modelo en composer: color cian (local) / verde (API), tooltip con tipo.
+
+--------------------------------------------------------------------------------
+11. ACCESIBILIDAD Y USABILIDAD
+--------------------------------------------------------------------------------
+
+- TabStop en todos los controles interactivos.
+- ToolTips en botones laterales, chip modelo, botones de acción.
+- Atajos visibles en hints (Sidebar) y footer (diálogos).
+- Contraste: texto #F5F5F7 sobre #1C1C1E (ratio > 7:1).
+- Escalado DPI: AutoScaleMode = Font, controles usan Padding/Margin no
+  coordenadas absolutas.
+- Fuentes: Segoe UI 9pt base, Consolas 9.5pt mono, Segoe UI Semibold para
+  títulos.
+
+--------------------------------------------------------------------------------
+12. ARCHIVOS DE INTERFAZ (resumen)
+--------------------------------------------------------------------------------
+
+C# (src/launcher/):
+  EC.GuiLauncher.cs     MainForm, diálogos, chip, composer, atajos, bridge
+  EC.GuiTheme.cs        EcTheme, EcCardPanel, EcActionButton, EcSidebarButton,
+                        EcWindowButton, EcGlyphs, EcGlyphKind, EcCardPanel,
+                        EcProfessionalColorTable, EcToolStripRenderer,
+                        ApplyNativeDarkMode, ApplyNativeDarkTitleBar
+  EC.GuiPalette.cs      CommandPaletteForm (Ctrl+P)
+  EC.GuiHelp.cs         HelpDialogForm (Ctrl+/)
+  EC.GuiModels.cs       ModelPickerForm (Ctrl+K), ReadAvailableModels()
+  EC.GuiApiModels.cs    EcApiConfig (lee/escribe apiProviders, consulta /models),
+                        EcApiKeys (clave en el perfil de Windows),
+                        EcApiProviderInfo, EcApiModelInfo, EcApiModelList
+  EC.GuiApiQuickAdd.cs  ApiQuickAddForm (asistente de 3 pasos, seleccion multiple)
+  EC.GuiNotifications.cs EcNotificationSound (PlaySoundW SND_ASYNC)
+  EC.GuiLauncher.cs     SettingsDialogForm (sonido, modelos API, descargas),
+                        ModelPickerForm llamado
+  EC.Bridge.psm1        Write-ECGuiState (providerKind, apiKeyReady)
+
+PowerShell (src/):
+  EC.UI.psm1            Get-ECModelCatalog (mixto), Get-ECModelOptions,
+                        Get-ECActiveModel, Set-ECActiveModel (ramifica api/local),
+                        Get-ECApiProviders, Resolve-ECApiModel, Test-ECApiKeyAvailable,
+                        Set-ECApiModel, Set-ECLocalModel
+  EC.Provider.psm1      Invoke-ECChat (ramifica local/api), Invoke-ECApiChat,
+                        Start-ECProvider, Set-ECApiModel, Set-ECLocalModel,
+                        Get-ECApiProviders, Resolve-ECApiModel
+  EC.REPL.psm1          Show-ECModelList (muestra Kind, detalle), Publish-ECGuiState
+                        (providerKind, apiKeyReady), Invoke-ECModelSelection
+  EC.Core.psm1          Set-ECRuntime (ProviderKind, ModelId)
+  EC.Extensions.psm1    (permisos, snapshots, compactación — no toca UI)
+
+Config:
+  config/ec.config.json      provider.mode/api/apiModel, apiProviders[]
+  config/models.json         modelos locales instalados (metadatos)
+  config/model-catalog.json  modelos descargables (repos/archivos/tamaños verificados)
+  config/agents.json         agentes, permisos, prompts
+
+Scripts:
+  scripts/New-ECIcon.ps1        Genera ec.ico multi-tamaño (supermuestreo)
+  scripts/Build-Launcher.ps1     Compila EC.exe + EC.GUI.exe + icono (csc.exe)
+  scripts/Descargar-Modelo.ps1   Descarga GGUF verifica SHA-256 (curl)
+  scripts/Install-EC-Shortcut.ps1 Accesos directos escritorio
+
+--------------------------------------------------------------------------------
+13. PRUEBAS DE INTERFAZ (tests/Run-Tests.ps1)
+--------------------------------------------------------------------------------
+
+Cobertura (523 PASS):
+  - Catalogo mixto: locales + API, Kind, ApiKeyReady, BaseUrl HTTPS.
+  - Resolución: /model <id> para local y API, id corto y provider/model.
+  - Proveedores: baseUrl HTTPS, apiKeyEnv declarada, modelos con context.
+  - UI: ModelPickerForm, HelpDialogForm, SettingsDialogForm, CommandPaletteForm.
+  - Selector: cierre con CANCELAR / X / Esc, botones en fila propia (no anclados
+    al fondo), ids locales del catalogo, lectura de models.json y de apiProviders.
+  - Configuracion API: combo de proveedor, combo de modelo remoto, agregar/quitar
+    modelo, agregar proveedor, consulta al proveedor, dibujado de la lista de
+    descargas (OnDrawDownloadEntry).
+  - Paridad: sin ids repetidos en el catalogo y todo GGUF instalado con metadatos
+    o entrada de descarga.
+  - Atajos: Ctrl+K (ShowModelPicker), Ctrl+M (ToggleNotificationSound).
+  - Chip: UpdateModelChip, providerKind en state, modelLabel.
+  - Descarga: model-catalog.json existe, entradas con repo/file/sizeMB,
+    EstimateVRAM(int sizeMB), sin repoMap inventado.
+  - Icono: New-ECIconMaster, HighQualityBicubic, Compact, acento #0A84FF.
+  - Sonidos: PlaySoundW, SND_ASYNC, ResolveSoundPath, ToggleNotificationSound.
+  - Scroll: EM_GETSCROLLPOS, GetScrollInfo, lotes 120ms.
+  - Proveedor API: Invoke-ECApiChat, Authorization header, Set-ECApiModel.
+
+--------------------------------------------------------------------------------
+
+  - Composer: alto dinámico 230–280 px (composerHeight), inputPlaceholder visible,
+    inputCounter con contador, ScrollBars.Vertical en inputBox.
+  - Configuracion: CreateSettingsTab / SelectSettingsPage, tres pestanas GENERAL
+    | MODELOS API | DESCARGAS, cada pestana muestra solo su panel.
+  - Filas tipo tarjeta: OnDrawApiModelEntry (ItemHeight=46), OnDrawDownloadEntry
+    (ItemHeight=48), badge [OK]/[YA]/[VRAM].
+  - ActiveModelForSettings / ProviderKindForSettings: la configuracion informa
+    el modelo activo y el tipo de motor.
+
+-------------------------------------------------------------------------------
+14. DECISIONES DE DISEÑO CLAVE
+--------------------------------------------------------------------------------
+
+1. Catálogo único mixto (local + API) -> un solo `/models`, un solo selector,
+   un solo `/model`. No duplicar flujos.
+2. API no arranca proceso -> cambio instantáneo, sin esperar llama-server.
+3. Claves solo en variables de entorno -> nunca en config, ni logs, ni sesiones.
+4. Catálogo de descarga separado (model-catalog.json) -> repos/archivos
+   verificables, tamaños reales para VRAM, sin rutas inventadas.
+5. Chip en composer -> cambio de modelo sin salir del campo de mensaje.
+6. Ctrl+K global -> coherente con IDEs modernos (VS Code, IntelliJ).
+7. Supermuestreo en icono -> calidad en 16px igual que en 256px.
+7. WMI para VRAM real -> estimación honesta, no teórica por parámetros.
+8. Catálogo de descarga con sizeMB real -> VRAM = sizeMB * 1.15 (margen KV).
+9. Sin repoMap hardcodeado -> todo desde config, validado en tests.
+10. ASCII puro, LF, sin BOM -> compatibilidad cross-editor, git limpio.
+
+--------------------------------------------------------------------------------
+15. EXTENSIBILIDAD
+--------------------------------------------------------------------------------
+
+- Nuevo proveedor API: se puede crear desde Configuración (botón NUEVO PROVEEDOR:
+  id, nombre, baseUrl HTTPS, apiKeyEnv) o agregar a mano la entrada a apiProviders[]
+  en ec.config.json (baseUrl HTTPS, apiKeyEnv, models[] con id/name/context/
+  tools/license). Sin tocar código.
+- Nuevo modelo API: se agrega desde Configuración (consultar el catalogo real del
+  proveedor y pulsar AGREGAR MODELO) o a mano en apiProviders[].models[].
+- Nuevo modelo local: colocar .gguf en models/, reiniciar o `/models list`.
+  Metadatos opcionales en models.json.
+- Nuevo agente: entrada en config/agents.json con tools[], prompt, mode.
+- Nuevo comando: archivo .ec/commands/<nombre>.md con frontmatter.
+- Nuevo atajo: case Keys.X en OnKeyDown de MainForm.
+- Nuevo diálogo: heredar EcDialogForm -> ApplyNativeDarkTitleBar automático.
+- Nuevo control: seguir patrón Ec* (EcCardPanel, EcActionButton, etc.).
+
+--------------------------------------------------------------------------------
+FIN DEL DOCUMENTO DE DISEÑO
+================================================================================
