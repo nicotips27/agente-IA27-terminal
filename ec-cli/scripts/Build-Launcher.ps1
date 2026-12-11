@@ -34,6 +34,10 @@ $guiPaletteSource = Join-Path $root 'src/launcher/EC.GuiPalette.cs'
 $guiNotificationSource = Join-Path $root 'src/launcher/EC.GuiNotifications.cs'
 $guiHelpSource = Join-Path $root 'src/launcher/EC.GuiHelp.cs'
 $guiModelsSource = Join-Path $root 'src/launcher/EC.GuiModels.cs'
+$guiWorkspacesSource = Join-Path $root 'src/launcher/EC.GuiWorkspaces.cs'
+$guiAgentsSource = Join-Path $root 'src/launcher/EC.GuiAgents.cs'
+$guiApiModelsSource = Join-Path $root 'src/launcher/EC.GuiApiModels.cs'
+$guiApiQuickAddSource = Join-Path $root 'src/launcher/EC.GuiApiQuickAdd.cs'
 if (-not (Test-Path -LiteralPath $consoleSource)) { throw "Falta el codigo fuente: $consoleSource" }
 if (-not (Test-Path -LiteralPath $guiSource)) { throw "Falta el codigo fuente: $guiSource" }
 if (-not (Test-Path -LiteralPath $guiThemeSource)) { throw "Falta el codigo fuente: $guiThemeSource" }
@@ -41,6 +45,10 @@ if (-not (Test-Path -LiteralPath $guiPaletteSource)) { throw "Falta el codigo fu
 if (-not (Test-Path -LiteralPath $guiNotificationSource)) { throw "Falta el codigo fuente: $guiNotificationSource" }
 if (-not (Test-Path -LiteralPath $guiHelpSource)) { throw "Falta el codigo fuente: $guiHelpSource" }
 if (-not (Test-Path -LiteralPath $guiModelsSource)) { throw "Falta el codigo fuente: $guiModelsSource" }
+if (-not (Test-Path -LiteralPath $guiWorkspacesSource)) { throw "Falta el codigo fuente: $guiWorkspacesSource" }
+if (-not (Test-Path -LiteralPath $guiAgentsSource)) { throw "Falta el codigo fuente: $guiAgentsSource" }
+if (-not (Test-Path -LiteralPath $guiApiModelsSource)) { throw "Falta el codigo fuente: $guiApiModelsSource" }
+if (-not (Test-Path -LiteralPath $guiApiQuickAddSource)) { throw "Falta el codigo fuente: $guiApiQuickAddSource" }
 
 if (-not $Output) { $Output = Join-Path $root 'EC.exe' }
 if (-not $GuiOutput) { $GuiOutput = Join-Path $root 'EC.GUI.exe' }
@@ -80,7 +88,7 @@ if (-not $NoIcon) {
 Write-Host "  Compilador: $csc"
 # Primero la consola: un error de la GUI no debe inutilizar EC.exe.
 Invoke-ECCompilation -SourcePath @($consoleSource) -OutputPath $Output -Target 'exe' -Label 'EC.exe (consola)'
-Invoke-ECCompilation -SourcePath @($guiSource, $guiThemeSource, $guiPaletteSource, $guiNotificationSource, $guiHelpSource, $guiModelsSource) -OutputPath $GuiOutput -Target 'winexe' -References @('System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll') -Label 'EC.GUI.exe (grafica)'
+Invoke-ECCompilation -SourcePath @($guiSource, $guiThemeSource, $guiPaletteSource, $guiNotificationSource, $guiHelpSource, $guiModelsSource, $guiWorkspacesSource, $guiAgentsSource, $guiApiModelsSource, $guiApiQuickAddSource) -OutputPath $GuiOutput -Target 'winexe' -References @('System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll') -Label 'EC.GUI.exe (grafica)'
 
 foreach ($artifact in @($Output, $GuiOutput)) {
     if (-not (Test-Path -LiteralPath $artifact)) { throw "No se genero el ejecutable: $artifact" }

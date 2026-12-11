@@ -14,10 +14,21 @@
           "output": ["text"],
           "tools": true
         },
+        "qwen2.5-coder-1.5b-instruct-q4_k_m": {
+          "name": "Qwen2.5 Coder 1.5B Instruct",
+          "file": "models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+          "context": 32768,
+          "parameters": "1.5B",
+          "quantization": "Q4_K_M",
+          "license": "Apache-2.0",
+          "input": ["text"],
+          "output": ["text"],
+          "tools": true
+        },
         "qwen2.5-coder-7b-instruct-q4_k_m": {
           "name": "Qwen2.5 Coder 7B Instruct (Q4)",
-          "file": "models/qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf",
-          "context": 4096,
+          "file": "models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+          "context": 32768,
           "parameters": "7B",
           "quantization": "Q4_K_M",
           "license": "Apache-2.0",

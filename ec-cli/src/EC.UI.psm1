@@ -461,13 +461,15 @@ function Select-ECMenuItem {
         [string]$Title = 'Seleccionar',
         [scriptblock]$RefreshItems = $null,
         [scriptblock]$OnToggleFavorite = $null,
-        [int]$MaxVisible = 10
+        [int]$MaxVisible = 10,
+        [switch]$AllowCustomPath,
+        [string]$Kind = 'generic'
     )
 
     if ($null -eq $Items -or $Items.Count -eq 0) { return $null }
     $handler = Get-ECRuntime 'SelectionHandler'
     if ($handler) {
-        return (& $handler $Title $Items)
+        return (& $handler $Title $Items ([bool]$AllowCustomPath) $Kind)
     }
     if ([Console]::IsInputRedirected) {
         Write-ECColor $Title 'Cyan'
@@ -657,14 +659,25 @@ function Get-ECWorkspaceOptions {
         })
     }
 
-    Add-ECWorkspaceOption -Path $current -Label ([System.IO.Path]::GetFileName($current.TrimEnd('\', '/'))) -Group 'Actual'
+    # Nombre legible de la carpeta: las raices (C:\) no tienen nombre de archivo.
+    function Get-ECWorkspaceLeaf {
+        param([string]$Path)
+        if (-not $Path) { return $Path }
+        $trimmed = $Path.TrimEnd('\', '/')
+        if (-not $trimmed) { return $Path }
+        $name = [System.IO.Path]::GetFileName($trimmed)
+        if ($name) { return $name }
+        return $trimmed
+    }
+
+    Add-ECWorkspaceOption -Path $current -Label (Get-ECWorkspaceLeaf $current) -Group 'Actual'
 
     $state = Get-ECUiState
     foreach ($recent in @($state.recentWorkspaces)) {
         $path = [string]$recent.path
         if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Container)) { continue }
         if ($path -ieq $current) { continue }
-        Add-ECWorkspaceOption -Path $path -Label ([System.IO.Path]::GetFileName($path.TrimEnd('\', '/'))) -Group 'Recientes'
+        Add-ECWorkspaceOption -Path $path -Label (Get-ECWorkspaceLeaf $path) -Group 'Recientes'
     }
 
     $parent = Split-Path -Parent $current
@@ -673,7 +686,7 @@ function Get-ECWorkspaceOptions {
     $shortcuts = @($HOME, (Join-Path $HOME 'Desktop'), (Join-Path $HOME 'Documents'), (Join-Path $HOME 'Downloads'))
     foreach ($path in $shortcuts) {
         if (Test-Path -LiteralPath $path -PathType Container) {
-            Add-ECWorkspaceOption -Path $path -Label ([System.IO.Path]::GetFileName($path.TrimEnd('\', '/'))) -Group 'Atajos'
+            Add-ECWorkspaceOption -Path $path -Label (Get-ECWorkspaceLeaf $path) -Group 'Atajos'
         }
     }
 
@@ -690,7 +703,7 @@ function Get-ECWorkspaceOptions {
 function Select-ECWorkspaceInteractive {
     $build = { Get-ECWorkspaceOptions }
     $items = @(& $build)
-    $selected = Select-ECMenuItem -Items $items -Title 'Seleccionar ruta de trabajo (workspace)'
+    $selected = Select-ECMenuItem -Items $items -Title 'Seleccionar ruta de trabajo (workspace)' -AllowCustomPath -Kind 'workspace'
     if (-not $selected) { return $null }
 
     $path = [string]$selected.Value

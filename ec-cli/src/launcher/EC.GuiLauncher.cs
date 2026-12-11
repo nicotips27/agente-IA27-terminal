@@ -35,6 +35,7 @@ namespace Estalingrado.EcCli
         public string message;
         public string text;
         public string title;
+        public string kind;
         public string agent;
         public string model;
         public string workspace;
@@ -139,6 +140,8 @@ namespace Estalingrado.EcCli
         private RichTextBox consoleBox;
         private TextBox inputBox;
         private Button modelChip;
+        private Label inputCounter;
+        private Label inputPlaceholder;
         private string providerKind = "local";
         private Button sendButton;
         private Label thinkingLabel;
@@ -222,6 +225,16 @@ namespace Estalingrado.EcCli
         private bool allowClose;
         private int providerPid;
         private string activeModel = "";
+
+        internal string ActiveModelForSettings
+        {
+            get { return activeModel; }
+        }
+
+        internal string ProviderKindForSettings
+        {
+            get { return providerKind; }
+        }
 
         internal MainForm(string[] args)
         {
@@ -425,12 +438,12 @@ namespace Estalingrado.EcCli
             AddSidebarSection("GENERAL");
             AddToolbarButton("Conversacion", delegate { inputBox.Focus(); }, "Ctrl+1", EcGlyphKind.Chat,
                 "Vuelve al campo de mensaje (Ctrl+1)");
-            AddToolbarButton("Workspace", delegate { QueueCommand("/workspace"); }, "Ctrl+2", EcGlyphKind.Folder,
+            AddToolbarButton("Workspace", delegate { ShowWorkspacePicker(); }, "Ctrl+2", EcGlyphKind.Folder,
                 "Abre el selector de rutas de trabajo (Ctrl+2)");
-            AddToolbarButton("Modelos", delegate { QueueCommand("/models"); }, "Ctrl+3", EcGlyphKind.Cube,
-                "Abre el selector de modelos (Ctrl+3)");
-            AddToolbarButton("Agente", delegate { QueueCommand("/agent"); }, "Ctrl+4", EcGlyphKind.User,
-                "Cambia el agente activo (Ctrl+4)");
+            AddToolbarButton("Modelos", delegate { ShowModelPicker(); }, "Ctrl+3", EcGlyphKind.Cube,
+                "Abre el selector de modelos (Ctrl+3 o Ctrl+K)");
+            AddToolbarButton("Agente", delegate { ShowAgentPicker(); }, "Ctrl+4", EcGlyphKind.User,
+                "Abre el selector de agentes (Ctrl+4)");
 
             AddSidebarSection("RECURSOS");
             ContextMenuStrip networkMenu = CreateContextMenu();
@@ -511,7 +524,9 @@ namespace Estalingrado.EcCli
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76F));
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
-            mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 158F));
+            // El composer necesita varias lineas reales de texto, no una franja de 158 px.
+            int composerHeight = Math.Max(230, Math.Min(280, targetHeight / 3));
+            mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, composerHeight));
             mainLayout.BackColor = EcTheme.Background;
             content.Controls.Add(mainLayout, 1, 0);
 
@@ -679,7 +694,7 @@ namespace Estalingrado.EcCli
             Panel composerArea = new Panel();
             composerArea.Dock = DockStyle.Fill;
             composerArea.BackColor = EcTheme.Background;
-            composerArea.Padding = new Padding(24, 6, 24, 16);
+            composerArea.Padding = new Padding(24, 10, 24, 18);
             mainLayout.Controls.Add(composerArea, 0, 3);
 
             EcCardPanel composerCard = new EcCardPanel();
@@ -692,12 +707,12 @@ namespace Estalingrado.EcCli
             composerLayout.ColumnCount = 2;
             composerLayout.RowCount = 4;
             composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116F));
-            composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118F));
+            composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
             composerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
-            composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-            composerLayout.Padding = new Padding(8, 6, 8, 4);
+            composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
+            composerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            composerLayout.Padding = new Padding(12, 8, 10, 6);
             composerLayout.BackColor = EcTheme.Surface;
             composerCard.Controls.Add(composerLayout);
 
@@ -709,7 +724,7 @@ namespace Estalingrado.EcCli
 
             modelChip = EcControls.SecondaryButton("MODELO: ...");
             modelChip.AutoSize = false;
-            modelChip.Bounds = new Rectangle(0, 0, 300, 26);
+            modelChip.Bounds = new Rectangle(0, 3, 310, 28);
             modelChip.Font = new Font("Segoe UI Semibold", 8F);
             modelChip.TextAlign = ContentAlignment.MiddleLeft;
             modelChip.Padding = new Padding(10, 0, 10, 0);
@@ -719,53 +734,63 @@ namespace Estalingrado.EcCli
 
             Label modelHint = new Label();
             modelHint.AutoSize = true;
-            modelHint.Location = new Point(310, 6);
-            modelHint.Text = "pulsa para cambiar entre modelos locales y por API";
+            modelHint.Location = new Point(326, 9);
+            modelHint.Text = "Modo local o API  |  Ctrl+K";
             modelHint.Font = new Font("Segoe UI", 8F);
             modelHint.ForeColor = EcTheme.MutedDim;
             modelHint.BackColor = EcTheme.Surface;
             modelRow.Controls.Add(modelHint);
 
-            TableLayoutPanel inputHost = new TableLayoutPanel();
+            Panel inputHost = new Panel();
             inputHost.Dock = DockStyle.Fill;
-            inputHost.ColumnCount = 1;
-            inputHost.RowCount = 2;
-            inputHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            inputHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));
-            inputHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             inputHost.BackColor = EcTheme.SurfaceRaised;
-            inputHost.Padding = new Padding(14, 7, 14, 4);
+            inputHost.Padding = new Padding(14, 10, 14, 8);
             composerLayout.Controls.Add(inputHost, 0, 1);
-
-            Label inputCaption = new Label();
-            inputCaption.Dock = DockStyle.Fill;
-            inputCaption.Text = "MENSAJE O COMANDO";
-            inputCaption.TextAlign = ContentAlignment.MiddleLeft;
-            inputCaption.Font = new Font("Segoe UI Semibold", 7.5F);
-            inputCaption.ForeColor = EcTheme.MutedDim;
-            inputCaption.BackColor = EcTheme.SurfaceRaised;
-            inputHost.Controls.Add(inputCaption, 0, 0);
 
             inputBox = new TextBox();
             inputBox.Dock = DockStyle.Fill;
-            inputBox.Font = new Font("Segoe UI", 10.5F);
+            inputBox.Font = new Font("Segoe UI", 11F);
             inputBox.BackColor = EcTheme.SurfaceRaised;
             inputBox.ForeColor = EcTheme.Text;
             inputBox.BorderStyle = BorderStyle.None;
-            inputBox.Margin = new Padding(0);
+            inputBox.Margin = new Padding(0, 0, 0, 0);
             inputBox.AccessibleName = "Entrada de comandos de EC CLI";
             inputBox.Multiline = true;
             inputBox.AcceptsReturn = true;
+            inputBox.ShortcutsEnabled = true;
+            inputBox.WordWrap = true;
             inputBox.MaxLength = 16384;
-            inputBox.ScrollBars = ScrollBars.None;
+            inputBox.ScrollBars = ScrollBars.Vertical;
             inputBox.KeyDown += OnInputKeyDown;
+            inputBox.TextChanged += UpdateInputCounter;
             inputBox.Enter += delegate { composerCard.BorderColor = EcTheme.Cyan; };
             inputBox.Leave += delegate { composerCard.BorderColor = EcTheme.Border; };
-            inputHost.Controls.Add(inputBox, 0, 1);
+            inputHost.Controls.Add(inputBox);
+
+            inputPlaceholder = new Label();
+            inputPlaceholder.AutoSize = false;
+            inputPlaceholder.Location = new Point(4, 6);
+            inputPlaceholder.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
+            inputPlaceholder.Size = new Size(Math.Max(120, inputHost.ClientSize.Width - 10), 22);
+            inputPlaceholder.Text = "Escribe a EC…";
+            inputPlaceholder.Font = new Font("Segoe UI", 11F);
+            inputPlaceholder.ForeColor = EcTheme.MutedDim;
+            inputPlaceholder.BackColor = EcTheme.SurfaceRaised;
+            inputPlaceholder.Cursor = Cursors.IBeam;
+            inputPlaceholder.Click += delegate { inputBox.Focus(); };
+            inputHost.Controls.Add(inputPlaceholder);
+            inputPlaceholder.BringToFront();
+            inputBox.Resize += delegate
+            {
+                inputPlaceholder.Width = Math.Max(120, inputHost.ClientSize.Width - 10);
+                if (inputBox.TextLength == 0) { inputPlaceholder.Visible = true; }
+            };
 
             sendButton = EcControls.PrimaryButton("ENVIAR");
-            sendButton.Dock = DockStyle.Fill;
-            sendButton.Margin = new Padding(10, 12, 2, 12);
+            sendButton.Dock = DockStyle.Bottom;
+            sendButton.Height = 52;
+            sendButton.Margin = new Padding(0, 0, 0, 0);
+            sendButton.Font = new Font("Segoe UI Semibold", 9F);
             sendButton.Click += delegate { OnSendClick(); };
             composerLayout.Controls.Add(sendButton, 1, 1);
 
@@ -779,6 +804,15 @@ namespace Estalingrado.EcCli
             inputHint.ForeColor = EcTheme.MutedDim;
             inputHint.BackColor = EcTheme.Surface;
             composerLayout.Controls.Add(inputHint, 0, 2);
+
+            inputCounter = new Label();
+            inputCounter.Dock = DockStyle.Fill;
+            inputCounter.TextAlign = ContentAlignment.MiddleRight;
+            inputCounter.Text = "0 caracteres";
+            inputCounter.Font = new Font("Segoe UI", 8F);
+            inputCounter.ForeColor = EcTheme.MutedDim;
+            inputCounter.BackColor = EcTheme.Surface;
+            composerLayout.Controls.Add(inputCounter, 1, 2);
 
             FlowLayoutPanel quickActions = new FlowLayoutPanel();
             quickActions.Dock = DockStyle.Fill;
@@ -810,6 +844,15 @@ namespace Estalingrado.EcCli
 
             thinkingReason = "INICIANDO";
             SetBusy(true);
+            UpdateInputCounter(inputBox, EventArgs.Empty);
+        }
+
+        private void UpdateInputCounter(object sender, EventArgs e)
+        {
+            if (inputCounter == null || inputPlaceholder == null) { return; }
+            int length = inputBox == null ? 0 : inputBox.Text.Length;
+            inputCounter.Text = length + " / " + (inputBox == null ? 0 : inputBox.MaxLength) + " caracteres";
+            inputPlaceholder.Visible = length == 0;
         }
 
         private void AddQuickAction(FlowLayoutPanel host, string caption, string prompt)
@@ -1055,9 +1098,11 @@ namespace Estalingrado.EcCli
 
         private void HandleBridgeEvent(BridgeEvent evt)
         {
-            if (evt == null || String.IsNullOrEmpty(evt.type)) { return; }
-            switch (evt.type)
+            try
             {
+                if (evt == null || String.IsNullOrEmpty(evt.type)) { return; }
+                switch (evt.type)
+                {
                 case "hello":
                     if (worker == null || evt.pid <= 0 || evt.pid != worker.Id)
                     {
@@ -1162,6 +1207,12 @@ namespace Estalingrado.EcCli
                     break;
             }
         }
+        catch (Exception ex)
+        {
+            Program.LogGuiException("HandleBridgeEvent", ex);
+            BeginSafe(delegate { AppendConsole("[ERROR] Excepcion procesando evento: " + ex.Message + "\r\n"); });
+        }
+    }
 
         private void ConfirmOperation(BridgeEvent evt)
         {
@@ -1170,17 +1221,48 @@ namespace Estalingrado.EcCli
             {
                 result = form.ShowDialog(this);
             }
-            SendAnswer(evt.id, result == DialogResult.Yes ? "yes" : "no");
+            SendAnswer(evt.id, result == DialogResult.Yes ? "yes" : "no", false);
         }
 
         private void SelectOption(BridgeEvent evt)
         {
             string value = null;
-            using (SelectionForm form = new SelectionForm(evt.title, evt.options))
+            bool custom = false;
+
+            // El selector de workspace tiene su propia ventana: lista con grupos,
+            // ruta manual y explorador de carpetas. El resto sigue con el dialogo
+            // generico (por ejemplo, /agent).
+            if (String.Equals(evt.kind, "workspace", StringComparison.OrdinalIgnoreCase))
             {
-                if (form.ShowDialog(this) == DialogResult.OK) { value = form.SelectedValue; }
+                List<EcWorkspaceEntry> entries = WorkspacePickerForm.ReadBridgeEntries(evt.options, activeWorkspace);
+                using (WorkspacePickerForm picker = new WorkspacePickerForm(entries, activeWorkspace, true))
+                {
+                    if (picker.ShowDialog(this) == DialogResult.OK)
+                    {
+                        value = picker.SelectedPath;
+                        custom = picker.SelectedIsCustom;
+                    }
+                }
             }
-            SendAnswer(evt.id, value ?? "");
+            else if (String.Equals(evt.kind, "agent", StringComparison.OrdinalIgnoreCase))
+            {
+                List<EcAgentEntry> agents = AgentPickerForm.ReadAgents();
+                using (AgentPickerForm picker = new AgentPickerForm(agents, activeAgent, true))
+                {
+                    if (picker.ShowDialog(this) == DialogResult.OK)
+                    {
+                        value = picker.SelectedAgent;
+                    }
+                }
+            }
+            else
+            {
+                using (SelectionForm form = new SelectionForm(evt.title, evt.options))
+                {
+                    if (form.ShowDialog(this) == DialogResult.OK) { value = form.SelectedValue; }
+                }
+            }
+            SendAnswer(evt.id, value ?? "", custom);
         }
 
         private void PromptOperation(BridgeEvent evt)
@@ -1190,7 +1272,7 @@ namespace Estalingrado.EcCli
             {
                 if (form.ShowDialog(this) == DialogResult.OK) { value = form.Value; }
             }
-            SendAnswer(evt.id, value);
+            SendAnswer(evt.id, value, false);
         }
 
         private static bool IsModelTurn(string command)
@@ -1210,7 +1292,7 @@ namespace Estalingrado.EcCli
             if (enabled) { EcNotificationSound.PlayCompleted(); }
         }
 
-        private void SendAnswer(string id, string value)
+        private void SendAnswer(string id, string value, bool custom)
         {
             Dictionary<string, object> data = new Dictionary<string, object>();
             data["v"] = 1;
@@ -1218,6 +1300,8 @@ namespace Estalingrado.EcCli
             data["type"] = "answer";
             data["id"] = id;
             data["value"] = value;
+            // custom = true: el worker recibe un valor libre (ruta escrita a mano).
+            if (custom) { data["custom"] = true; }
             SendBridge(data);
         }
 
@@ -1280,6 +1364,7 @@ namespace Estalingrado.EcCli
         {
             if (e.KeyCode == Keys.Enter && !e.Shift)
             {
+                e.Handled = true;
                 e.SuppressKeyPress = true;
                 SendInput();
             }
@@ -1341,13 +1426,13 @@ namespace Estalingrado.EcCli
                     inputBox.Focus();
                     break;
                 case "Workspace":
-                    QueueCommand("/workspace");
+                    ShowWorkspacePicker();
                     break;
                 case "Modelos":
-                    QueueCommand("/models");
+                    ShowModelPicker();
                     break;
                 case "Agente":
-                    QueueCommand("/agent");
+                    ShowAgentPicker();
                     break;
             }
         }
@@ -1377,6 +1462,73 @@ namespace Estalingrado.EcCli
         /// con texto seleccionable y permite insertar un comando en el campo de entrada.
         /// </summary>
         /// <summary>
+        /// Selector rapido de workspace desde la barra lateral o Ctrl+2: lista el
+        /// workspace actual, los recientes, la carpeta padre, los atajos y las
+        /// subcarpetas, y permite escribir o explorar una ruta nueva.
+        /// </summary>
+        private void ShowWorkspacePicker()
+        {
+            if (busy)
+            {
+                AppendConsole("[INFO] Espera a que termine la generacion para cambiar de workspace.\r\n");
+                return;
+            }
+            try
+            {
+                List<EcWorkspaceEntry> entries = WorkspacePickerForm.ReadWorkspaceCandidates(activeWorkspace);
+                using (WorkspacePickerForm picker = new WorkspacePickerForm(entries, activeWorkspace, false))
+                {
+                    if (picker.ShowDialog(this) == DialogResult.OK &&
+                        !String.IsNullOrEmpty(picker.SelectedPath))
+                    {
+                        QueueCommand("/workspace " + picker.SelectedPath);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("WorkspacePicker", ex);
+                AppendConsole("[ERROR] No se pudo abrir el selector de workspace: " + ex.Message + "\r\n");
+            }
+        }
+
+        /// <summary>
+        /// Selector rapido de agente desde la barra lateral o Ctrl+4: lista los
+        /// agentes de config/agents.json con su modo, herramientas y temperatura,
+        /// y envia /agent <nombre> al worker.
+        /// </summary>
+        private void ShowAgentPicker()
+        {
+            if (busy)
+            {
+                AppendConsole("[INFO] Espera a que termine la generacion para cambiar de agente.\r\n");
+                return;
+            }
+            try
+            {
+                List<EcAgentEntry> agents = AgentPickerForm.ReadAgents();
+                if (agents.Count == 0)
+                {
+                    AppendConsole("[ERROR] No se encontro config/agents.json o esta vacio.\r\n");
+                    return;
+                }
+                using (AgentPickerForm picker = new AgentPickerForm(agents, activeAgent, true))
+                {
+                    if (picker.ShowDialog(this) == DialogResult.OK &&
+                        !String.IsNullOrEmpty(picker.SelectedAgent))
+                    {
+                        QueueCommand("/agent " + picker.SelectedAgent);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("AgentPicker", ex);
+                AppendConsole("[ERROR] No se pudo abrir el selector de agentes: " + ex.Message + "\r\n");
+            }
+        }
+
+        /// <summary>
         /// Selector rapido de modelo desde el composer: lista locales y API y envia
         /// /model al worker con el id elegido (provider/model).
         /// </summary>
@@ -1385,12 +1537,7 @@ namespace Estalingrado.EcCli
             try
             {
                 List<EcModelEntry> models = ModelPickerForm.ReadAvailableModels();
-                if (models.Count == 0)
-                {
-                    AppendConsole("[INFO] No hay modelos disponibles: revisa models/ y config/apiProviders.\r\n");
-                    return;
-                }
-                using (ModelPickerForm picker = new ModelPickerForm(models))
+                using (ModelPickerForm picker = new ModelPickerForm(models, activeModel, delegate { ShowSettingsWindow(); }))
                 {
                     if (picker.ShowDialog(this) == DialogResult.OK &&
                         !String.IsNullOrEmpty(picker.SelectedModelId))
@@ -2261,6 +2408,8 @@ namespace Estalingrado.EcCli
         private readonly ListBox listBox;
         private readonly Label detailLabel;
         private readonly Button acceptButton;
+        private readonly Font optionTitleFont = new Font("Segoe UI Semibold", 9.5F);
+        private readonly Font optionDescFont = new Font("Segoe UI", 8F);
 
         internal SelectionForm(string title, SelectOption[] options)
         {
@@ -2301,10 +2450,14 @@ namespace Estalingrado.EcCli
             listBox.Dock = DockStyle.Fill;
             listBox.BackColor = EcTheme.Terminal;
             listBox.ForeColor = EcTheme.Text;
-            listBox.BorderStyle = BorderStyle.FixedSingle;
+            listBox.BorderStyle = BorderStyle.None;
             listBox.Font = new Font("Segoe UI", 9F);
             listBox.IntegralHeight = false;
-            listBox.HorizontalScrollbar = true;
+            // Dos lineas por opcion (nombre + detalle) en lugar de una linea
+            // concatenada que se cortaba; asi /models escrito a mano tambien se lee.
+            listBox.DrawMode = DrawMode.OwnerDrawFixed;
+            listBox.ItemHeight = 40;
+            listBox.DrawItem += OnDrawOption;
             listBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(listBox); };
             listBox.SelectedIndexChanged += delegate { UpdateDetail(); };
             listBox.DoubleClick += delegate { AcceptSelection(); };
@@ -2349,12 +2502,45 @@ namespace Estalingrado.EcCli
                     (option.description ?? "")).ToLowerInvariant();
                 if (filter.Length > 0 && haystack.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) { continue; }
                 visibleOptions.Add(option);
-                string marker = String.IsNullOrEmpty(option.marker) ? " " : option.marker;
-                string group = String.IsNullOrEmpty(option.group) ? "" : option.group + " / ";
-                listBox.Items.Add(group + marker + " " + (option.label ?? "") + "  -  " + (option.description ?? ""));
+                listBox.Items.Add(option.label ?? "");
             }
             if (listBox.Items.Count > 0) { listBox.SelectedIndex = 0; }
             UpdateDetail();
+        }
+
+        /// <summary>Dibuja cada opcion en dos lineas: grupo/nombre y descripcion.</summary>
+        private void OnDrawOption(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= visibleOptions.Count) { return; }
+            SelectOption option = visibleOptions[e.Index];
+            bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+
+            using (SolidBrush background = new SolidBrush(isSelected ? EcTheme.CyanSubtle : EcTheme.Terminal))
+            {
+                e.Graphics.FillRectangle(background, e.Bounds);
+            }
+            if (isSelected)
+            {
+                Rectangle marker = new Rectangle(e.Bounds.Left + 1, e.Bounds.Top + 7, 3, e.Bounds.Height - 14);
+                using (SolidBrush accent = new SolidBrush(EcTheme.Cyan))
+                {
+                    e.Graphics.FillRectangle(accent, marker);
+                }
+            }
+            using (Pen pen = new Pen(EcTheme.Border))
+            {
+                e.Graphics.DrawLine(pen, e.Bounds.Left + 14, e.Bounds.Bottom - 1, e.Bounds.Right - 8, e.Bounds.Bottom - 1);
+            }
+
+            string prefix = String.IsNullOrEmpty(option.group) ? "" : "[" + option.group.ToUpperInvariant() + "] ";
+            string title = prefix + (String.IsNullOrEmpty(option.marker) ? "" : option.marker + " ") + (option.label ?? "");
+            Rectangle titleBounds = new Rectangle(e.Bounds.Left + 14, e.Bounds.Top + 4, e.Bounds.Width - 28, 16);
+            TextRenderer.DrawText(e.Graphics, title, optionTitleFont, titleBounds, EcTheme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+            Rectangle descBounds = new Rectangle(e.Bounds.Left + 14, e.Bounds.Top + 21, e.Bounds.Width - 28, 15);
+            TextRenderer.DrawText(e.Graphics, option.description ?? "", optionDescFont, descBounds, EcTheme.MutedDim,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
 
         private void UpdateDetail()
@@ -2374,6 +2560,16 @@ namespace Estalingrado.EcCli
             SelectedValue = visibleOptions[listBox.SelectedIndex].value;
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                optionTitleFont.Dispose();
+                optionDescFont.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -2427,7 +2623,7 @@ namespace Estalingrado.EcCli
     }
 
     /// <summary>
-    /// Dialogo de configuracion: sonido, descarga de modelos y ajustes generales.
+    /// Dialogo de configuracion: sonido, modelos API, descarga de modelos y ajustes.
     /// </summary>
     internal sealed class SettingsDialogForm : EcDialogForm
     {
@@ -2440,14 +2636,40 @@ namespace Estalingrado.EcCli
         private readonly List<ModelInfo> availableModels = new List<ModelInfo>();
         private readonly MainForm parentForm;
 
+        // Seccion de modelos API
+        private readonly Label apiTitleLabel;
+        private readonly ComboBox apiProviderCombo;
+        private readonly Label apiKeyStatusLabel;
+        private readonly Label apiKeyTitleLabel;
+        private readonly TextBox apiKeyBox;
+        private readonly Button apiShowKeyButton;
+        private readonly Button apiSaveKeyButton;
+        private readonly Button apiForgetKeyButton;
+        private readonly Button apiGetKeyButton;
+        private readonly ListBox apiModelListBox;
+        private readonly ComboBox apiRemoteModelCombo;
+        private readonly TextBox apiModelNameBox;
+        private readonly TextBox apiModelContextBox;
+        private readonly Label apiStatusLabel;
+        private readonly Button apiRefreshButton;
+        private readonly Button apiAddButton;
+        private readonly Button apiRemoveButton;
+        private readonly Button apiNewProviderButton;
+        private bool apiKeyVisible;
+        private List<EcApiProviderInfo> apiProviders = new List<EcApiProviderInfo>();
+        private readonly Dictionary<string, List<string>> apiRemoteModels = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        private bool apiBusy;
+        private readonly System.Collections.Generic.List<Control> settingsPages = new System.Collections.Generic.List<Control>();
+        private readonly System.Collections.Generic.List<Button> settingsTabs = new System.Collections.Generic.List<Button>();
+
         internal SettingsDialogForm(MainForm parent)
         {
             parentForm = parent;
             Text = "EC CLI - Configuracion";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(720, 540);
-            MinimumSize = new Size(640, 480);
+            ClientSize = new Size(900, 680);
+            MinimumSize = new Size(820, 620);
             ShowInTaskbar = false;
             MinimizeBox = false;
             MaximizeBox = false;
@@ -2467,10 +2689,10 @@ namespace Estalingrado.EcCli
             root.ColumnCount = 1;
             root.RowCount = 4;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 62F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 120F));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));   // cabecera
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));   // pestanas
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));   // contenido
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));   // pie
             root.BackColor = EcTheme.Surface;
             card.Controls.Add(root);
 
@@ -2498,12 +2720,34 @@ namespace Estalingrado.EcCli
             subtitle.BackColor = EcTheme.SurfaceRaised;
             headerHost.Controls.Add(subtitle);
 
+            Panel tabsHost = new Panel();
+            tabsHost.Dock = DockStyle.Fill;
+            tabsHost.BackColor = EcTheme.Surface;
+            tabsHost.Padding = new Padding(18, 8, 18, 0);
+            root.Controls.Add(tabsHost, 0, 1);
+
+            FlowLayoutPanel tabStrip = new FlowLayoutPanel();
+            tabStrip.Dock = DockStyle.Fill;
+            tabStrip.FlowDirection = FlowDirection.LeftToRight;
+            tabStrip.WrapContents = false;
+            tabStrip.Margin = new Padding(0);
+            tabStrip.BackColor = EcTheme.Surface;
+            tabsHost.Controls.Add(tabStrip);
+            tabStrip.Controls.Add(CreateSettingsTab("GENERAL", 0));
+            tabStrip.Controls.Add(CreateSettingsTab("MODELOS API", 1));
+            tabStrip.Controls.Add(CreateSettingsTab("DESCARGAS", 2));
+
+            Panel pageHost = new Panel();
+            pageHost.Dock = DockStyle.Fill;
+            pageHost.BackColor = EcTheme.Surface;
+            root.Controls.Add(pageHost, 0, 2);
+
             // Seccion de sonido
             Panel soundHost = new Panel();
             soundHost.Dock = DockStyle.Fill;
             soundHost.BackColor = EcTheme.Surface;
             soundHost.Padding = new Padding(18, 12, 18, 12);
-            root.Controls.Add(soundHost, 0, 1);
+            pageHost.Controls.Add(soundHost);
 
             Label soundTitle = new Label();
             soundTitle.AutoSize = true;
@@ -2545,12 +2789,465 @@ namespace Estalingrado.EcCli
             soundHint.BackColor = EcTheme.Surface;
             soundHost.Controls.Add(soundHint);
 
-            // Seccion de modelos
+            TableLayoutPanel generalGrid = new TableLayoutPanel();
+            generalGrid.Dock = DockStyle.Bottom;
+            generalGrid.Height = 330;
+            generalGrid.ColumnCount = 2;
+            generalGrid.RowCount = 1;
+            generalGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
+            generalGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+            generalGrid.Margin = new Padding(0, 18, 0, 0);
+            generalGrid.BackColor = EcTheme.Surface;
+            soundHost.Controls.Add(generalGrid);
+
+            EcCardPanel stateCard = new EcCardPanel();
+            stateCard.Dock = DockStyle.Fill;
+            stateCard.BackColor = EcTheme.SurfaceRaised;
+            stateCard.CornerRadius = 12;
+            stateCard.Padding = new Padding(18, 14, 18, 14);
+            stateCard.Margin = new Padding(0, 0, 10, 0);
+            generalGrid.Controls.Add(stateCard, 0, 0);
+
+            Label stateTitle = new Label();
+            stateTitle.AutoSize = true;
+            stateTitle.Location = new Point(0, 0);
+            stateTitle.Text = "Estado actual";
+            stateTitle.Font = new Font("Segoe UI Semibold", 10F);
+            stateTitle.ForeColor = EcTheme.Text;
+            stateCard.Controls.Add(stateTitle);
+
+            string active = parentForm == null ? "-" : parentForm.ActiveModelForSettings;
+            string kind = parentForm == null ? "-" : parentForm.ProviderKindForSettings;
+            Label runtimeLabel = new Label();
+            runtimeLabel.Location = new Point(0, 26);
+            runtimeLabel.Size = new Size(360, 120);
+            runtimeLabel.Font = new Font("Segoe UI", 9F);
+            runtimeLabel.ForeColor = EcTheme.Muted;
+            runtimeLabel.Text =
+                "Modelo activo: " + (String.IsNullOrEmpty(active) ? "-" : active) + Environment.NewLine +
+                "Tipo de motor: " + kind + Environment.NewLine +
+                "Configuracion: " + EcApiConfig.ConfigPath + Environment.NewLine +
+                "Modelos locales: " + CountLocalModels() + " GGUF detectados" + Environment.NewLine +
+                "Proveedores API: " + apiProviders.Count + " declarados";
+            stateCard.Controls.Add(runtimeLabel);
+
+            FlowLayoutPanel generalActions = new FlowLayoutPanel();
+            generalActions.FlowDirection = FlowDirection.LeftToRight;
+            generalActions.WrapContents = true;
+            generalActions.Location = new Point(0, 152);
+            generalActions.Size = new Size(360, 70);
+            generalActions.BackColor = EcTheme.SurfaceRaised;
+            stateCard.Controls.Add(generalActions);
+
+            Button openConfigButton = EcControls.SecondaryButton("ABRIR CONFIG");
+            openConfigButton.Size = new Size(140, 30);
+            openConfigButton.Margin = new Padding(0, 0, 8, 6);
+            openConfigButton.Click += delegate { OpenConfigFolder(); };
+            generalActions.Controls.Add(openConfigButton);
+
+            Button openModelsButton = EcControls.SecondaryButton("ABRIR MODELOS");
+            openModelsButton.Size = new Size(150, 30);
+            openModelsButton.Margin = new Padding(0, 0, 8, 6);
+            openModelsButton.Click += delegate { OpenModelsFolder(); };
+            generalActions.Controls.Add(openModelsButton);
+
+            Button openDocsButton = EcControls.SecondaryButton("LEER DISENO");
+            openDocsButton.Size = new Size(140, 30);
+            openDocsButton.Margin = new Padding(0, 0, 0, 6);
+            openDocsButton.Click += delegate { OpenDesignDoc(); };
+            generalActions.Controls.Add(openDocsButton);
+
+            EcCardPanel shortcutCard = new EcCardPanel();
+            shortcutCard.Dock = DockStyle.Fill;
+            shortcutCard.BackColor = EcTheme.SurfaceRaised;
+            shortcutCard.CornerRadius = 12;
+            shortcutCard.Padding = new Padding(18, 14, 18, 14);
+            shortcutCard.Margin = new Padding(0, 0, 0, 0);
+            generalGrid.Controls.Add(shortcutCard, 1, 0);
+
+            Label shortcutTitle = new Label();
+            shortcutTitle.AutoSize = true;
+            shortcutTitle.Location = new Point(0, 0);
+            shortcutTitle.Text = "Atajos utiles";
+            shortcutTitle.Font = new Font("Segoe UI Semibold", 10F);
+            shortcutTitle.ForeColor = EcTheme.Text;
+            shortcutCard.Controls.Add(shortcutTitle);
+
+            Label shortcutLabel = new Label();
+            shortcutLabel.Location = new Point(0, 28);
+            shortcutLabel.Size = new Size(280, 210);
+            shortcutLabel.Font = new Font("Segoe UI", 9F);
+            shortcutLabel.ForeColor = EcTheme.Muted;
+            shortcutLabel.Text =
+                "Ctrl+1  conversacion" + Environment.NewLine +
+                "Ctrl+2  workspace" + Environment.NewLine +
+                "Ctrl+3  modelos" + Environment.NewLine +
+                "Ctrl+4  agente" + Environment.NewLine +
+                "Ctrl+K  cambiar de modelo" + Environment.NewLine +
+                "Ctrl+P  paleta de comandos" + Environment.NewLine +
+                "Ctrl+L  limpiar consola" + Environment.NewLine +
+                "Ctrl+M  sonido" + Environment.NewLine +
+                "Esc  detener generacion";
+            shortcutCard.Controls.Add(shortcutLabel);
+
+            // Seccion de modelos API: agregar, quitar y validar modelos remotos.
+            Panel apiHost = new Panel();
+            apiHost.Dock = DockStyle.Fill;
+            apiHost.BackColor = EcTheme.Surface;
+            apiHost.Padding = new Padding(18, 8, 18, 8);
+            pageHost.Controls.Add(apiHost);
+
+            TableLayoutPanel apiLayout = new TableLayoutPanel();
+            apiLayout.Dock = DockStyle.Fill;
+            apiLayout.ColumnCount = 1;
+            apiLayout.RowCount = 3;
+            apiLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            apiLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            apiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            apiLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+            apiLayout.BackColor = EcTheme.Surface;
+            apiHost.Controls.Add(apiLayout);
+
+            // Barra superior: titulo, proveedor y estado de la clave.
+            TableLayoutPanel apiTop = new TableLayoutPanel();
+            apiTop.Dock = DockStyle.Fill;
+            apiTop.ColumnCount = 3;
+            apiTop.RowCount = 1;
+            apiTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 250F));
+            apiTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200F));
+            apiTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            apiTop.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            apiTop.Margin = new Padding(0);
+            apiTop.BackColor = EcTheme.Surface;
+            apiLayout.Controls.Add(apiTop, 0, 0);
+
+            apiTitleLabel = new Label();
+            apiTitleLabel.Dock = DockStyle.Fill;
+            apiTitleLabel.TextAlign = ContentAlignment.MiddleLeft;
+            apiTitleLabel.Text = "Modelos API - proveedores remotos";
+            apiTitleLabel.Font = new Font("Segoe UI Semibold", 10F);
+            apiTitleLabel.ForeColor = EcTheme.Text;
+            apiTitleLabel.BackColor = EcTheme.Surface;
+            apiTop.Controls.Add(apiTitleLabel, 0, 0);
+
+            apiProviderCombo = new ComboBox();
+            apiProviderCombo.Dock = DockStyle.Fill;
+            apiProviderCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            apiProviderCombo.Font = new Font("Segoe UI", 9F);
+            apiProviderCombo.BackColor = EcTheme.Terminal;
+            apiProviderCombo.ForeColor = EcTheme.Text;
+            apiProviderCombo.AccessibleName = "Proveedor API";
+            apiProviderCombo.SelectedIndexChanged += delegate
+            {
+                if (apiRemoteModelCombo != null) { apiRemoteModelCombo.Items.Clear(); }
+                RefreshApiModelList();
+            };
+            apiTop.Controls.Add(apiProviderCombo, 1, 0);
+
+            apiKeyStatusLabel = new Label();
+            apiKeyStatusLabel.Dock = DockStyle.Fill;
+            apiKeyStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+            apiKeyStatusLabel.Padding = new Padding(10, 0, 0, 0);
+            apiKeyStatusLabel.Text = "Clave: -";
+            apiKeyStatusLabel.Font = new Font("Segoe UI", 8.5F);
+            apiKeyStatusLabel.ForeColor = EcTheme.MutedDim;
+            apiKeyStatusLabel.BackColor = EcTheme.Surface;
+            apiTop.Controls.Add(apiKeyStatusLabel, 2, 0);
+
+            // Cuerpo: modelos configurados (izquierda) y alta de modelos (derecha).
+            TableLayoutPanel apiBody = new TableLayoutPanel();
+            apiBody.Dock = DockStyle.Fill;
+            apiBody.ColumnCount = 2;
+            apiBody.RowCount = 1;
+            apiBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            apiBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            apiBody.BackColor = EcTheme.Surface;
+            apiLayout.Controls.Add(apiBody, 0, 1);
+
+            // Izquierda: lista de modelos configurados del proveedor.
+            TableLayoutPanel apiLeft = new TableLayoutPanel();
+            apiLeft.Dock = DockStyle.Fill;
+            apiLeft.ColumnCount = 1;
+            apiLeft.RowCount = 3;
+            apiLeft.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            apiLeft.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));
+            apiLeft.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            apiLeft.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            apiLeft.BackColor = EcTheme.Surface;
+            apiBody.Controls.Add(apiLeft, 0, 0);
+
+            Label apiListTitle = new Label();
+            apiListTitle.Dock = DockStyle.Fill;
+            apiListTitle.Text = "Modelos configurados";
+            apiListTitle.Font = new Font("Segoe UI Semibold", 9F);
+            apiListTitle.ForeColor = EcTheme.Muted;
+            apiListTitle.BackColor = EcTheme.Surface;
+            apiLeft.Controls.Add(apiListTitle, 0, 0);
+
+            apiModelListBox = new ListBox();
+            apiModelListBox.Dock = DockStyle.Fill;
+            apiModelListBox.BackColor = EcTheme.Terminal;
+            apiModelListBox.ForeColor = EcTheme.Text;
+            apiModelListBox.BorderStyle = BorderStyle.FixedSingle;
+            apiModelListBox.Font = new Font("Consolas", 8.5F);
+            apiModelListBox.IntegralHeight = false;
+            apiModelListBox.DrawMode = DrawMode.OwnerDrawFixed;
+            apiModelListBox.ItemHeight = 46;
+            apiModelListBox.DrawItem += OnDrawApiModelEntry;
+            apiModelListBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(apiModelListBox); };
+            apiLeft.Controls.Add(apiModelListBox, 0, 1);
+
+            FlowLayoutPanel apiLeftButtons = new FlowLayoutPanel();
+            apiLeftButtons.Dock = DockStyle.Fill;
+            apiLeftButtons.FlowDirection = FlowDirection.LeftToRight;
+            apiLeftButtons.WrapContents = false;
+            apiLeftButtons.BackColor = EcTheme.Surface;
+
+            apiRemoveButton = EcControls.SecondaryButton("QUITAR MODELO");
+            apiRemoveButton.Size = new Size(110, 28);
+            apiRemoveButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiRemoveButton.Margin = new Padding(0, 0, 8, 0);
+            apiRemoveButton.Click += delegate { RemoveApiModel(); };
+            apiLeftButtons.Controls.Add(apiRemoveButton);
+
+            Button apiQuickAddButton = EcControls.PrimaryButton("AGREGAR RAPIDO");
+            apiQuickAddButton.Size = new Size(122, 28);
+            apiQuickAddButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiQuickAddButton.Margin = new Padding(0, 0, 8, 0);
+            apiQuickAddButton.Click += delegate
+            {
+                string selectedProvider = "";
+                using (ApiQuickAddForm form = new ApiQuickAddForm())
+                {
+                    form.ShowDialog(this);
+                    selectedProvider = form.LastAddedProviderId;
+                }
+                LoadApiProviders(selectedProvider);
+            };
+            apiLeftButtons.Controls.Add(apiQuickAddButton);
+
+            apiNewProviderButton = EcControls.SecondaryButton("NUEVO PROVEEDOR");
+            apiNewProviderButton.Size = new Size(125, 28);
+            apiNewProviderButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiNewProviderButton.Margin = new Padding(0, 0, 0, 0);
+            apiNewProviderButton.Click += delegate { AddApiProvider(); };
+            apiLeftButtons.Controls.Add(apiNewProviderButton);
+            apiLeft.Controls.Add(apiLeftButtons, 0, 2);
+
+            // Derecha: clave del proveedor, consulta del catalogo y alta del modelo.
+            TableLayoutPanel apiRight = new TableLayoutPanel();
+            apiRight.Dock = DockStyle.Fill;
+            apiRight.ColumnCount = 1;
+            apiRight.RowCount = 10;
+            apiRight.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));   // actualizar
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));   // titulo clave
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));   // clave + botones
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));   // titulo modelo
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));   // combo modelo
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));   // nombre
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));   // contexto
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));   // tools
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));   // agregar
+            apiRight.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));   // ayuda
+            apiRight.BackColor = EcTheme.Surface;
+            apiBody.Controls.Add(apiRight, 1, 0);
+
+            apiRefreshButton = EcControls.SecondaryButton("ACTUALIZAR DESDE PROVEEDOR");
+            apiRefreshButton.Dock = DockStyle.Fill;
+            apiRefreshButton.Margin = new Padding(0, 0, 0, 4);
+            apiRefreshButton.Click += delegate { FetchProviderModels(); };
+            apiRight.Controls.Add(apiRefreshButton, 0, 0);
+
+            // Clave: se puede pegar y guardar sin salir de Configuracion.
+            TableLayoutPanel apiKeyHeader = new TableLayoutPanel();
+            apiKeyHeader.Dock = DockStyle.Fill;
+            apiKeyHeader.ColumnCount = 2;
+            apiKeyHeader.RowCount = 1;
+            apiKeyHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            apiKeyHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118F));
+            apiKeyHeader.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            apiKeyHeader.Margin = new Padding(0, 2, 0, 0);
+            apiKeyHeader.BackColor = EcTheme.Surface;
+            apiKeyTitleLabel = new Label();
+            apiKeyTitleLabel.Dock = DockStyle.Fill;
+            apiKeyTitleLabel.Text = "Clave de API";
+            apiKeyTitleLabel.TextAlign = ContentAlignment.MiddleLeft;
+            apiKeyTitleLabel.Font = new Font("Segoe UI Semibold", 8.5F);
+            apiKeyTitleLabel.ForeColor = EcTheme.Muted;
+            apiKeyTitleLabel.BackColor = EcTheme.Surface;
+            apiKeyHeader.Controls.Add(apiKeyTitleLabel, 0, 0);
+
+            apiGetKeyButton = EcControls.SecondaryButton("OBTENER CLAVE");
+            apiGetKeyButton.Dock = DockStyle.Fill;
+            apiGetKeyButton.Margin = new Padding(0);
+            apiGetKeyButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiGetKeyButton.Click += delegate { OpenApiKeyPage(); };
+            apiKeyHeader.Controls.Add(apiGetKeyButton, 1, 0);
+            apiRight.Controls.Add(apiKeyHeader, 0, 1);
+
+            TableLayoutPanel apiKeyRow = new TableLayoutPanel();
+            apiKeyRow.Dock = DockStyle.Fill;
+            apiKeyRow.ColumnCount = 4;
+            apiKeyRow.RowCount = 1;
+            apiKeyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            apiKeyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58F));
+            apiKeyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+            apiKeyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 76F));
+            apiKeyRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            apiKeyRow.Margin = new Padding(0, 2, 0, 0);
+            apiKeyRow.BackColor = EcTheme.Surface;
+            apiKeyBox = new TextBox();
+            apiKeyBox.Dock = DockStyle.Fill;
+            apiKeyBox.BackColor = EcTheme.Terminal;
+            apiKeyBox.ForeColor = EcTheme.Text;
+            apiKeyBox.BorderStyle = BorderStyle.FixedSingle;
+            apiKeyBox.Font = new Font("Consolas", 9F);
+            apiKeyBox.PasswordChar = '*';
+            apiKeyBox.AccessibleName = "Clave de API del proveedor";
+            apiKeyRow.Controls.Add(apiKeyBox, 0, 0);
+
+            apiShowKeyButton = EcControls.SecondaryButton("VER");
+            apiShowKeyButton.Dock = DockStyle.Fill;
+            apiShowKeyButton.Margin = new Padding(4, 0, 0, 0);
+            apiShowKeyButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiShowKeyButton.Click += delegate { ToggleSettingsKeyVisibility(); };
+            apiKeyRow.Controls.Add(apiShowKeyButton, 1, 0);
+
+            apiSaveKeyButton = EcControls.PrimaryButton("GUARDAR");
+            apiSaveKeyButton.Dock = DockStyle.Fill;
+            apiSaveKeyButton.Margin = new Padding(4, 0, 0, 0);
+            apiSaveKeyButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiSaveKeyButton.Click += delegate { SaveApiKeyFromSettings(); };
+            apiKeyRow.Controls.Add(apiSaveKeyButton, 2, 0);
+
+            apiForgetKeyButton = EcControls.SecondaryButton("OLVIDAR");
+            apiForgetKeyButton.Dock = DockStyle.Fill;
+            apiForgetKeyButton.Margin = new Padding(4, 0, 0, 0);
+            apiForgetKeyButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiForgetKeyButton.Click += delegate { ForgetApiKey(); };
+            apiKeyRow.Controls.Add(apiForgetKeyButton, 3, 0);
+            apiRight.Controls.Add(apiKeyRow, 0, 2);
+
+            Label apiRemoteTitle = new Label();
+            apiRemoteTitle.Dock = DockStyle.Fill;
+            apiRemoteTitle.Text = "ID del modelo en el proveedor";
+            apiRemoteTitle.Font = new Font("Segoe UI", 8F);
+            apiRemoteTitle.ForeColor = EcTheme.MutedDim;
+            apiRemoteTitle.BackColor = EcTheme.Surface;
+            apiRight.Controls.Add(apiRemoteTitle, 0, 3);
+
+            apiRemoteModelCombo = new ComboBox();
+            apiRemoteModelCombo.Dock = DockStyle.Fill;
+            apiRemoteModelCombo.DropDownStyle = ComboBoxStyle.DropDown;
+            apiRemoteModelCombo.Font = new Font("Consolas", 9F);
+            apiRemoteModelCombo.BackColor = EcTheme.Terminal;
+            apiRemoteModelCombo.ForeColor = EcTheme.Text;
+            apiRemoteModelCombo.AccessibleName = "ID del modelo remoto";
+            apiRemoteModelCombo.SelectedIndexChanged += OnApiRemoteModelSelected;
+            apiRight.Controls.Add(apiRemoteModelCombo, 0, 4);
+
+            TableLayoutPanel nameRow = new TableLayoutPanel();
+            nameRow.Dock = DockStyle.Fill;
+            nameRow.ColumnCount = 2;
+            nameRow.RowCount = 1;
+            nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 56F));
+            nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            nameRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            nameRow.BackColor = EcTheme.Surface;
+            Label nameLabel = new Label();
+            nameLabel.Dock = DockStyle.Fill;
+            nameLabel.Text = "Nombre";
+            nameLabel.TextAlign = ContentAlignment.MiddleLeft;
+            nameLabel.ForeColor = EcTheme.MutedDim;
+            nameLabel.Font = new Font("Segoe UI", 8F);
+            nameLabel.BackColor = EcTheme.Surface;
+            nameRow.Controls.Add(nameLabel, 0, 0);
+            apiModelNameBox = new TextBox();
+            apiModelNameBox.Dock = DockStyle.Fill;
+            apiModelNameBox.BackColor = EcTheme.Terminal;
+            apiModelNameBox.ForeColor = EcTheme.Text;
+            apiModelNameBox.BorderStyle = BorderStyle.FixedSingle;
+            apiModelNameBox.Font = new Font("Segoe UI", 9F);
+            nameRow.Controls.Add(apiModelNameBox, 1, 0);
+            apiRight.Controls.Add(nameRow, 0, 5);
+
+            TableLayoutPanel contextRow = new TableLayoutPanel();
+            contextRow.Dock = DockStyle.Fill;
+            contextRow.ColumnCount = 2;
+            contextRow.RowCount = 1;
+            contextRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 56F));
+            contextRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            contextRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            contextRow.BackColor = EcTheme.Surface;
+            Label contextLabel = new Label();
+            contextLabel.Dock = DockStyle.Fill;
+            contextLabel.Text = "Contexto";
+            contextLabel.TextAlign = ContentAlignment.MiddleLeft;
+            contextLabel.ForeColor = EcTheme.MutedDim;
+            contextLabel.Font = new Font("Segoe UI", 8F);
+            contextLabel.BackColor = EcTheme.Surface;
+            contextRow.Controls.Add(contextLabel, 0, 0);
+            apiModelContextBox = new TextBox();
+            apiModelContextBox.Dock = DockStyle.Fill;
+            apiModelContextBox.Text = "8192";
+            apiModelContextBox.BackColor = EcTheme.Terminal;
+            apiModelContextBox.ForeColor = EcTheme.Text;
+            apiModelContextBox.BorderStyle = BorderStyle.FixedSingle;
+            apiModelContextBox.Font = new Font("Consolas", 9F);
+            contextRow.Controls.Add(apiModelContextBox, 1, 0);
+            apiRight.Controls.Add(contextRow, 0, 6);
+
+            Label apiToolsLabel = new Label();
+            apiToolsLabel.Dock = DockStyle.Fill;
+            apiToolsLabel.Text = "Herramientas: el modelo se habilita con tools=true.";
+            apiToolsLabel.TextAlign = ContentAlignment.MiddleLeft;
+            apiToolsLabel.ForeColor = EcTheme.MutedDim;
+            apiToolsLabel.Font = new Font("Segoe UI", 8F);
+            apiToolsLabel.BackColor = EcTheme.Surface;
+            apiRight.Controls.Add(apiToolsLabel, 0, 7);
+
+            FlowLayoutPanel apiAddRow = new FlowLayoutPanel();
+            apiAddRow.Dock = DockStyle.Fill;
+            apiAddRow.FlowDirection = FlowDirection.RightToLeft;
+            apiAddRow.WrapContents = false;
+            apiAddRow.Margin = new Padding(0);
+            apiAddRow.BackColor = EcTheme.Surface;
+            apiAddButton = EcControls.PrimaryButton("AGREGAR MODELO");
+            apiAddButton.Size = new Size(160, 30);
+            apiAddButton.Margin = new Padding(0, 2, 0, 0);
+            apiAddButton.Click += delegate { AddApiModel(); };
+            apiAddRow.Controls.Add(apiAddButton);
+            apiRight.Controls.Add(apiAddRow, 0, 8);
+
+            Label apiHelpLabel = new Label();
+            apiHelpLabel.Dock = DockStyle.Fill;
+            apiHelpLabel.Padding = new Padding(0, 8, 8, 0);
+            apiHelpLabel.Text =
+                "Como funciona: elige el proveedor, pega su clave y pulsa ACTUALIZAR DESDE PROVEEDOR. " +
+                "Marca un modelo del combo y pulsa AGREGAR MODELO. La clave queda guardada en tu " +
+                "usuario de Windows (nunca en el proyecto) para que el worker la use sin reiniciar.";
+            apiHelpLabel.Font = new Font("Segoe UI", 8F);
+            apiHelpLabel.ForeColor = EcTheme.MutedDim;
+            apiHelpLabel.BackColor = EcTheme.Surface;
+            apiRight.Controls.Add(apiHelpLabel, 0, 9);
+
+            apiStatusLabel = new Label();
+            apiStatusLabel.Dock = DockStyle.Fill;
+            apiStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+            apiStatusLabel.Text = "Los modelos se guardan en config/ec.config.json. La clave se guarda en tu usuario de Windows, nunca en el proyecto.";
+            apiStatusLabel.Font = new Font("Segoe UI", 8F);
+            apiStatusLabel.ForeColor = EcTheme.MutedDim;
+            apiStatusLabel.BackColor = EcTheme.Surface;
+            apiStatusLabel.AutoEllipsis = true;
+            apiLayout.Controls.Add(apiStatusLabel, 0, 2);
+
+            // Seccion de modelos descargables
             Panel modelHost = new Panel();
             modelHost.Dock = DockStyle.Fill;
             modelHost.BackColor = EcTheme.Surface;
-            modelHost.Padding = new Padding(18, 12, 18, 12);
-            root.Controls.Add(modelHost, 0, 2);
+            modelHost.Padding = new Padding(18, 10, 18, 10);
+            pageHost.Controls.Add(modelHost);
 
             TableLayoutPanel modelLayout = new TableLayoutPanel();
             modelLayout.Dock = DockStyle.Fill;
@@ -2590,7 +3287,9 @@ namespace Estalingrado.EcCli
             modelListBox.Font = new Font("Consolas", 9F);
             modelListBox.IntegralHeight = false;
             modelListBox.DrawMode = DrawMode.OwnerDrawFixed;
-            modelListBox.ItemHeight = 28;
+            modelListBox.DrawItem += OnDrawDownloadEntry;
+            modelListBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(modelListBox); };
+            modelListBox.ItemHeight = 48;
             modelListBox.SelectedIndexChanged += delegate { UpdateModelDetail(); };
             modelListBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(modelListBox); };
             modelLayout.Controls.Add(modelListBox, 0, 1);
@@ -2641,6 +3340,11 @@ namespace Estalingrado.EcCli
             footerHost.Controls.Add(buttons);
 
             LoadAvailableModels();
+            LoadApiProviders();
+            settingsPages.Add(soundHost);
+            settingsPages.Add(apiHost);
+            settingsPages.Add(modelHost);
+            SelectSettingsPage(1);
             Shown += delegate { soundCheckBox.Focus(); };
             CancelButton = closeButton;
         }
@@ -2660,6 +3364,164 @@ namespace Estalingrado.EcCli
             }
         }
 
+        /// <summary>
+        /// Dibuja cada modelo descargable: estado a la izquierda (OK / VRAM / instalado)
+        /// y nombre a la derecha. Sin este dibujado la lista salia en blanco.
+        /// </summary>
+        /// <summary>
+        /// Fila de modelo API con dos lineas: id + estado de clave, y nombre con contexto y licencia.
+        /// </summary>
+        private void OnDrawApiModelEntry(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0) { return; }
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null || e.Index >= provider.Models.Count) { return; }
+            EcApiModelInfo model = provider.Models[e.Index];
+            bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+
+            using (SolidBrush background = new SolidBrush(isSelected ? EcTheme.CyanSubtle : EcTheme.Terminal))
+            {
+                e.Graphics.FillRectangle(background, e.Bounds);
+            }
+            using (Pen pen = new Pen(EcTheme.Border))
+            {
+                e.Graphics.DrawRectangle(pen, e.Bounds);
+            }
+
+            Rectangle badge = new Rectangle(e.Bounds.Left + 8, e.Bounds.Top + 7, 34, 14);
+            using (SolidBrush badgeBrush = new SolidBrush(EcTheme.Success))
+            {
+                e.Graphics.FillRectangle(badgeBrush, badge);
+            }
+            TextRenderer.DrawText(e.Graphics, "API", new Font("Segoe UI Semibold", 7F, FontStyle.Bold), badge,
+                EcTheme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+            Color keyColor = provider.ApiKeyReady ? EcTheme.Success : EcTheme.Warning;
+            string keyText = provider.ApiKeyReady ? "clave OK" : "falta clave";
+            TextRenderer.DrawText(e.Graphics, keyText, new Font("Segoe UI", 7.5F, FontStyle.Bold),
+                new Rectangle(e.Bounds.Left + 50, e.Bounds.Top + 7, 80, 14),
+                keyColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+            TextRenderer.DrawText(e.Graphics, model.Id, new Font("Consolas", 9F),
+                new Rectangle(e.Bounds.Left + 132, e.Bounds.Top + 5, e.Bounds.Width - 140, 20),
+                EcTheme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+            TextRenderer.DrawText(e.Graphics,
+                model.Name + "   " + EcApiConfig.FormatContext(model.Context) + "   " + model.License,
+                new Font("Segoe UI", 8F),
+                new Rectangle(e.Bounds.Left + 50, e.Bounds.Top + 24, e.Bounds.Width - 58, 18),
+                EcTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+
+        private void OnDrawDownloadEntry(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= availableModels.Count) { return; }
+            ModelInfo model = availableModels[e.Index];
+            bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+
+            using (SolidBrush background = new SolidBrush(isSelected ? EcTheme.CyanSubtle : EcTheme.Terminal))
+            {
+                e.Graphics.FillRectangle(background, e.Bounds);
+            }
+
+            Color statusColor = model.Installed ? EcTheme.Success : (model.Compatible ? EcTheme.Cyan : EcTheme.Warning);
+            string status = model.Installed ? "YA" : (model.Compatible ? "OK" : "VRAM");
+            Rectangle statusBadge = new Rectangle(e.Bounds.Left + 8, e.Bounds.Top + 8, 44, 16);
+            using (SolidBrush statusBrush = new SolidBrush(statusColor))
+            {
+                e.Graphics.FillRectangle(statusBrush, statusBadge);
+            }
+            TextRenderer.DrawText(e.Graphics, status, new Font("Segoe UI Semibold", 7.5F, FontStyle.Bold),
+                statusBadge, EcTheme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+            TextRenderer.DrawText(e.Graphics, model.Name, new Font("Segoe UI Semibold", 9F),
+                new Rectangle(e.Bounds.Left + 60, e.Bounds.Top + 5, e.Bounds.Width - 70, 20),
+                isSelected ? EcTheme.Text : EcTheme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+            TextRenderer.DrawText(e.Graphics,
+                model.Quantization + "  " + model.Parameters + "  " + model.SizeMB + " MB  " + model.Context + " ctx  " + model.License,
+                new Font("Segoe UI", 8F),
+                new Rectangle(e.Bounds.Left + 60, e.Bounds.Top + 24, e.Bounds.Width - 70, 20),
+                EcTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+
+        private Button CreateSettingsTab(string text, int index)
+        {
+            Button tab = EcControls.SecondaryButton(text);
+            tab.AutoSize = false;
+            tab.Size = new Size(Math.Max(150, text.Length * 8 + 40), 30);
+            tab.Font = new Font("Segoe UI Semibold", 8F);
+            tab.Margin = new Padding(0, 0, 10, 0);
+            tab.Click += delegate { SelectSettingsPage(index); };
+            settingsTabs.Add(tab);
+            return tab;
+        }
+
+        private void SelectSettingsPage(int index)
+        {
+            for (int i = 0; i < settingsPages.Count; i++)
+            {
+                Control page = settingsPages[i];
+                bool selected = i == index;
+                page.Visible = selected;
+                if (selected) { page.BringToFront(); }
+            }
+            for (int i = 0; i < settingsTabs.Count; i++)
+            {
+                Button tab = settingsTabs[i];
+                bool selected = i == index;
+                tab.BackColor = selected ? EcTheme.CyanSubtle : EcTheme.SurfaceRaised;
+                tab.ForeColor = selected ? EcTheme.Text : EcTheme.Muted;
+            }
+        }
+
+        private int CountLocalModels()
+        {
+            try
+            {
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                string modelsDir = Path.Combine(baseDir, "models");
+                if (!Directory.Exists(modelsDir)) { return 0; }
+                int total = 0;
+                foreach (string file in Directory.GetFiles(modelsDir, "*.gguf", SearchOption.AllDirectories))
+                {
+                    string name = Path.GetFileName(file);
+                    int shardIndex = name.LastIndexOf("-00001-of-", StringComparison.OrdinalIgnoreCase);
+                    if (name.IndexOf("-of-", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        name.Substring(name.LastIndexOf('-') + 1).StartsWith("00001-of-", StringComparison.OrdinalIgnoreCase) == false &&
+                        shardIndex < 0)
+                    {
+                        continue;
+                    }
+                    total++;
+                }
+                return total;
+            }
+            catch { return 0; }
+        }
+
+        private void OpenConfigFolder()
+        {
+            string folder = Path.GetDirectoryName(EcApiConfig.ConfigPath) ?? AppDomain.CurrentDomain.BaseDirectory;
+            if (Directory.Exists(folder)) { Process.Start("explorer.exe", folder); }
+        }
+
+        private void OpenModelsFolder()
+        {
+            string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "models");
+            if (Directory.Exists(folder)) { Process.Start("explorer.exe", folder); }
+        }
+
+        private void OpenDesignDoc()
+        {
+            foreach (string name in new string[] { "diseno.txt", "diseño.txt" })
+            {
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
+                if (File.Exists(path)) { Process.Start("notepad.exe", path); return; }
+            }
+        }
+
         private void OnSoundToggled()
         {
             bool enabled = soundCheckBox.Checked;
@@ -2669,6 +3531,448 @@ namespace Estalingrado.EcCli
                 : "Sonido silenciado: no se reproducen avisos.";
             soundStatusLabel.ForeColor = enabled ? EcTheme.Success : EcTheme.MutedDim;
             if (enabled) { EcNotificationSound.PlayCompleted(); }
+        }
+
+        // --- Modelos API: leer, agregar, quitar y validar modelos remotos ---
+
+        private EcApiProviderInfo SelectedApiProvider()
+        {
+            return apiProviderCombo.SelectedItem as EcApiProviderInfo;
+        }
+
+        private void LoadApiProviders(string preferredProviderId = null)
+        {
+            string keepId = preferredProviderId;
+            if (String.IsNullOrEmpty(keepId))
+            {
+                EcApiProviderInfo current = SelectedApiProvider();
+                if (current != null) { keepId = current.Id; }
+            }
+
+            apiProviders = EcApiConfig.ReadProviders();
+            apiProviderCombo.Items.Clear();
+            foreach (EcApiProviderInfo provider in apiProviders) { apiProviderCombo.Items.Add(provider); }
+            if (apiProviderCombo.Items.Count > 0)
+            {
+                int selected = 0;
+                if (!String.IsNullOrEmpty(keepId))
+                {
+                    for (int i = 0; i < apiProviders.Count; i++)
+                    {
+                        if (String.Equals(apiProviders[i].Id, keepId, StringComparison.OrdinalIgnoreCase)) { selected = i; break; }
+                    }
+                }
+                apiProviderCombo.SelectedIndex = selected;
+                RefreshApiModelList();
+            }
+            else
+            {
+                apiModelListBox.Items.Clear();
+                if (apiRemoteModelCombo != null) { apiRemoteModelCombo.Items.Clear(); }
+                if (apiKeyBox != null) { apiKeyBox.Text = ""; }
+                apiTitleLabel.Text = "Modelos API - sin proveedores";
+                apiKeyStatusLabel.Text = "Clave: -";
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = "No hay proveedores API. Pulsa AGREGAR RAPIDO para elegir NVIDIA, OpenRouter u otro.";
+            }
+        }
+
+        private void RefreshApiModelList()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            apiModelListBox.Items.Clear();
+            if (provider == null) { return; }
+
+            apiTitleLabel.Text = "Modelos API - " + provider.Name;
+            apiKeyStatusLabel.Text = provider.ApiKeyReady
+                ? ("Clave lista (" + provider.ApiKeyEnv + ", " + EcApiKeys.SourceLabel(provider.ApiKeyEnv) + ")")
+                : ("Falta clave (" + provider.ApiKeyEnv + ")");
+            apiKeyStatusLabel.ForeColor = provider.ApiKeyReady ? EcTheme.Success : EcTheme.Warning;
+
+            if (apiKeyTitleLabel != null) { apiKeyTitleLabel.Text = "Clave de API (" + provider.ApiKeyEnv + ")"; }
+            if (apiKeyBox != null)
+            {
+                apiKeyBox.Text = EcApiKeys.Get(provider.ApiKeyEnv);
+                apiKeyBox.PasswordChar = apiKeyVisible ? '\0' : '*';
+            }
+            if (apiShowKeyButton != null) { apiShowKeyButton.Text = apiKeyVisible ? "OCULTAR" : "VER"; }
+            if (apiGetKeyButton != null)
+            {
+                apiGetKeyButton.Enabled = !String.IsNullOrWhiteSpace(EcApiKeys.KeyPage(provider.Id, provider.BaseUrl));
+            }
+
+            List<string> remote;
+            bool known = apiRemoteModels.TryGetValue(provider.Id, out remote);
+            foreach (EcApiModelInfo model in provider.Models)
+            {
+                string flag = "";
+                if (known && !ContainsIgnoreCase(remote, model.Id))
+                {
+                    flag = "  (el proveedor ya no lo lista)";
+                }
+                apiModelListBox.Items.Add(model.Id + "   " + EcApiConfig.FormatContext(model.Context) + flag);
+            }
+            apiRemoveButton.Enabled = provider.Models.Count > 0;
+        }
+
+        /// <summary>Guarda la clave escrita en el campo de Configuracion.</summary>
+        private bool SaveApiKeyFromBox(EcApiProviderInfo provider, bool announce)
+        {
+            if (provider == null) { return false; }
+            if (String.IsNullOrWhiteSpace(provider.ApiKeyEnv))
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = "Este proveedor no declara la variable de entorno de su clave.";
+                return false;
+            }
+
+            string key = EcApiKeys.Normalize(apiKeyBox.Text);
+            if (key.Length == 0)
+            {
+                if (EcApiKeys.Has(provider.ApiKeyEnv)) { return true; }
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = "Falta la clave. Pegala en el campo Clave de API y pulsa GUARDAR.";
+                apiKeyBox.Focus();
+                return false;
+            }
+
+            string error = "";
+            if (!EcApiKeys.Save(provider.ApiKeyEnv, key, out error))
+            {
+                apiStatusLabel.ForeColor = EcTheme.Danger;
+                apiStatusLabel.Text = "No se pudo guardar la clave: " + error;
+                return false;
+            }
+
+            if (announce)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Success;
+                apiStatusLabel.Text = "Clave guardada en tu usuario de Windows. El worker ya puede usarla sin reiniciar.";
+                RefreshApiModelList();
+            }
+            return true;
+        }
+
+        private void SaveApiKeyFromSettings()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null) { return; }
+            SaveApiKeyFromBox(provider, true);
+        }
+
+        private void ForgetApiKey()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null || String.IsNullOrWhiteSpace(provider.ApiKeyEnv)) { return; }
+
+            DialogResult answer = MessageBox.Show(this,
+                "Borrar la clave " + provider.ApiKeyEnv + " guardada en tu usuario de Windows?\r\n\r\n" +
+                "Los modelos configurados no se borran; solo tendras que volver a pegar la clave cuando la necesites.",
+                "Olvidar clave API", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes) { return; }
+
+            string error = "";
+            if (!EcApiKeys.Forget(provider.ApiKeyEnv, out error))
+            {
+                apiStatusLabel.ForeColor = EcTheme.Danger;
+                apiStatusLabel.Text = "No se pudo borrar la clave: " + error;
+                return;
+            }
+
+            apiKeyBox.Text = "";
+            RefreshApiModelList();
+            apiStatusLabel.ForeColor = EcTheme.Warning;
+            apiStatusLabel.Text = "Clave olvidada. Los modelos siguen configurados; pega una nueva clave cuando la necesites.";
+        }
+
+        private void ToggleSettingsKeyVisibility()
+        {
+            apiKeyVisible = !apiKeyVisible;
+            apiKeyBox.PasswordChar = apiKeyVisible ? '\0' : '*';
+            apiShowKeyButton.Text = apiKeyVisible ? "OCULTAR" : "VER";
+        }
+
+        private void OpenApiKeyPage()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null) { return; }
+            string url = EcApiKeys.KeyPage(provider.Id, provider.BaseUrl);
+            if (String.IsNullOrWhiteSpace(url))
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = "Este proveedor no tiene una pagina de claves predefinida.";
+                return;
+            }
+            try
+            {
+                Process.Start(url);
+                apiStatusLabel.ForeColor = EcTheme.Cyan;
+                apiStatusLabel.Text = "Se abrio la pagina oficial de claves de " + provider.Name + ".";
+            }
+            catch (Exception ex)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Danger;
+                apiStatusLabel.Text = "No se pudo abrir el navegador: " + ex.Message;
+            }
+        }
+
+        private static bool ContainsIgnoreCase(List<string> values, string value)
+        {
+            if (values == null) { return false; }
+            foreach (string item in values)
+            {
+                if (String.Equals(item, value, StringComparison.OrdinalIgnoreCase)) { return true; }
+            }
+            return false;
+        }
+
+        /// <summary>Consulta al proveedor la lista real de modelos disponibles.</summary>
+        private async void FetchProviderModels()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null) { return; }
+            if (apiBusy) { return; }
+
+            // Guarda la clave que el usuario acaba de pegar, para que el worker
+            // la encuentre aunque ya estuviera iniciado.
+            if (!SaveApiKeyFromBox(provider, false)) { return; }
+
+            apiBusy = true;
+            apiRefreshButton.Enabled = false;
+            apiRefreshButton.Text = "CONSULTANDO...";
+            apiStatusLabel.ForeColor = EcTheme.Cyan;
+            apiStatusLabel.Text = "Consultando " + provider.BaseUrl + "/models ...";
+
+            EcApiModelList result = await Task.Run(delegate { return EcApiConfig.FetchProviderModels(provider); });
+            if (IsDisposed) { return; }
+
+            apiBusy = false;
+            apiRefreshButton.Enabled = true;
+            apiRefreshButton.Text = "ACTUALIZAR DESDE PROVEEDOR";
+
+            if (!String.IsNullOrEmpty(result.Error))
+            {
+                apiStatusLabel.ForeColor = EcTheme.Danger;
+                apiStatusLabel.Text = "No se pudo consultar el proveedor: " + result.Error;
+                return;
+            }
+
+            // Guardar entries completas (id|name|ctx:XXX) para parsing posterior
+            apiRemoteModels[provider.Id] = result.Entries;
+            apiRemoteModelCombo.Items.Clear();
+
+            foreach (string entry in result.Entries)
+            {
+                string[] parts = entry.Split('|');
+                string id = parts[0];
+                string display = id;
+                if (parts.Length > 1 && !String.IsNullOrEmpty(parts[1])) { display = parts[1] + " (" + id + ")"; }
+                if (parts.Length > 2 && parts[2].StartsWith("ctx:")) { display += " [" + parts[2].Substring(4) + "]"; }
+                apiRemoteModelCombo.Items.Add(display);
+            }
+            if (apiRemoteModelCombo.Items.Count > 0) { apiRemoteModelCombo.SelectedIndex = 0; }
+
+            apiStatusLabel.ForeColor = EcTheme.Success;
+            apiStatusLabel.Text = provider.Name + " ofrece " + result.Entries.Count + " modelos. " +
+                provider.Models.Count + " ya configurados en EC. Elige uno en el combo y pulsa AGREGAR MODELO.";
+            RefreshApiModelList();
+        }
+
+        private void OnApiRemoteModelSelected(object sender, EventArgs e)
+        {
+            if (apiRemoteModelCombo.SelectedIndex < 0) { return; }
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null) { return; }
+            
+            List<string> entries;
+            if (!apiRemoteModels.TryGetValue(provider.Id, out entries)) { return; }
+            if (apiRemoteModelCombo.SelectedIndex >= entries.Count) { return; }
+            
+            string entry = entries[apiRemoteModelCombo.SelectedIndex];
+            string[] parts = entry.Split('|');
+            string id = parts[0];
+            
+            // Auto-llenar nombre si está disponible
+            if (parts.Length > 1 && !String.IsNullOrEmpty(parts[1]) && parts[1] != id)
+            {
+                apiModelNameBox.Text = parts[1];
+            }
+            
+            // Auto-llenar contexto si está disponible
+            if (parts.Length > 2 && parts[2].StartsWith("ctx:"))
+            {
+                string ctxStr = parts[2].Substring(4);
+                int ctx;
+                if (Int32.TryParse(ctxStr, out ctx) && ctx > 0)
+                {
+                    apiModelContextBox.Text = ctx.ToString();
+                }
+            }
+        }
+
+        /// <summary>Agrega el modelo remoto elegido a la configuracion y la guarda.</summary>
+        private void AddApiModel()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = "Primero crea o elige un proveedor.";
+                return;
+            }
+
+            // Si el usuario pego una clave nueva, se guarda antes de agregar.
+            if (!String.IsNullOrWhiteSpace(apiKeyBox.Text) && !SaveApiKeyFromBox(provider, false)) { return; }
+
+            // Extraer el ID real del modelo seleccionado (las entries guardan "id|name|ctx:XXX")
+            string modelId = "";
+            EcApiProviderInfo prov = SelectedApiProvider();
+            List<string> entries;
+            if (prov != null && apiRemoteModels.TryGetValue(prov.Id, out entries) &&
+                apiRemoteModelCombo.SelectedIndex >= 0 && apiRemoteModelCombo.SelectedIndex < entries.Count)
+            {
+                string entry = entries[apiRemoteModelCombo.SelectedIndex];
+                modelId = entry.Split('|')[0];
+            }
+            else
+            {
+                // Fallback: si el usuario escribió manualmente, intentar extraer el ID del formato "name (id)"
+                string text = (apiRemoteModelCombo.Text ?? "").Trim();
+                int paren = text.LastIndexOf('(');
+                if (paren > 0 && text.EndsWith(")"))
+                {
+                    modelId = text.Substring(paren + 1, text.Length - paren - 2);
+                }
+                else
+                {
+                    modelId = text;
+                }
+            }
+
+            if (modelId.Length == 0)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = "Escribe o elige el ID del modelo que ofrece el proveedor.";
+                return;
+            }
+            foreach (EcApiModelInfo existing in prov.Models)
+            {
+                if (String.Equals(existing.Id, modelId, StringComparison.OrdinalIgnoreCase))
+                {
+                    apiStatusLabel.ForeColor = EcTheme.Warning;
+                    apiStatusLabel.Text = "El modelo " + modelId + " ya esta configurado en " + prov.Name + ".";
+                    return;
+                }
+            }
+
+            int context = 8192;
+            int parsed;
+            if (Int32.TryParse((apiModelContextBox.Text ?? "").Trim(), out parsed) && parsed > 0) { context = parsed; }
+
+            EcApiModelInfo model = new EcApiModelInfo();
+            model.Id = modelId;
+            model.Name = String.IsNullOrWhiteSpace(apiModelNameBox.Text) ? modelId : apiModelNameBox.Text.Trim();
+            model.Context = context;
+            model.Tools = true;
+            model.License = "revisar terminos de " + provider.Name;
+            provider.Models.Add(model);
+
+            apiModelNameBox.Text = "";
+            apiModelContextBox.Text = "8192";
+            SaveApiProviders("Modelo agregado: " + provider.Id + "/" + model.Id);
+        }
+
+        /// <summary>Quita de la configuracion el modelo remoto seleccionado.</summary>
+        private void RemoveApiModel()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null) { return; }
+            int index = apiModelListBox.SelectedIndex;
+            if (index < 0 || index >= provider.Models.Count)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = "Selecciona un modelo de la lista para quitarlo.";
+                return;
+            }
+            EcApiModelInfo model = provider.Models[index];
+            provider.Models.RemoveAt(index);
+            SaveApiProviders("Modelo quitado: " + provider.Id + "/" + model.Id);
+        }
+
+        /// <summary>Agrega un proveedor API nuevo (id, nombre, baseUrl y variable de clave).</summary>
+        private void AddApiProvider()
+        {
+            string providerId = PromptValue("ID del proveedor (ej. ollama, deepseek):");
+            if (providerId.Length == 0) { return; }
+            foreach (EcApiProviderInfo existing in apiProviders)
+            {
+                if (String.Equals(existing.Id, providerId, StringComparison.OrdinalIgnoreCase))
+                {
+                    apiStatusLabel.ForeColor = EcTheme.Warning;
+                    apiStatusLabel.Text = "El proveedor " + providerId + " ya existe.";
+                    return;
+                }
+            }
+
+            string providerName = PromptValue("Nombre visible del proveedor:", providerId);
+            if (providerName.Length == 0) { providerName = providerId; }
+            string baseUrl = PromptValue("Base URL del proveedor (https://...):");
+            if (!baseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                apiStatusLabel.ForeColor = EcTheme.Danger;
+                apiStatusLabel.Text = "La base URL debe empezar por https://.";
+                return;
+            }
+            string apiKeyEnv = PromptValue("Variable de entorno con la clave (ej. DEEPSEEK_API_KEY):");
+            if (apiKeyEnv.Length == 0)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Danger;
+                apiStatusLabel.Text = "El proveedor necesita el nombre de la variable de entorno de la clave.";
+                return;
+            }
+
+            EcApiProviderInfo provider = new EcApiProviderInfo();
+            provider.Id = providerId;
+            provider.Name = providerName;
+            provider.BaseUrl = baseUrl.TrimEnd('/');
+            provider.ApiKeyEnv = apiKeyEnv;
+            apiProviders.Add(provider);
+
+            apiProviderCombo.Items.Add(provider);
+            apiProviderCombo.SelectedItem = provider;
+            SaveApiProviders("Proveedor agregado: " + providerId);
+            apiStatusLabel.ForeColor = EcTheme.Success;
+            apiStatusLabel.Text = "Proveedor agregado. Pega su clave en el campo Clave de API y pulsa GUARDAR.";
+            apiKeyBox.Focus();
+        }
+
+        /// <summary>Guarda config/ec.config.json y refresca la lista.</summary>
+        private void SaveApiProviders(string message)
+        {
+            string error = "";
+            if (EcApiConfig.SaveProviders(apiProviders, out error))
+            {
+                apiStatusLabel.ForeColor = EcTheme.Success;
+                apiStatusLabel.Text = message + " (guardado en config/ec.config.json)";
+            }
+            else
+            {
+                apiStatusLabel.ForeColor = EcTheme.Danger;
+                apiStatusLabel.Text = "No se pudo guardar la configuracion: " + error;
+            }
+            RefreshApiModelList();
+        }
+
+        private string PromptValue(string message, string initialValue = "")
+        {
+            using (PromptForm prompt = new PromptForm(message))
+            {
+                if (prompt.ShowDialog(this) == DialogResult.OK)
+                {
+                    return (prompt.Value ?? "").Trim();
+                }
+            }
+            return "";
         }
 
 private void LoadAvailableModels()

@@ -185,14 +185,30 @@ function Resolve-ECApiModel {
     return $null
 }
 
+function Get-ECApiKey {
+    param([string]$ApiKeyEnv = '')
+    if ([string]::IsNullOrWhiteSpace($ApiKeyEnv)) { return '' }
+
+    # La GUI guarda la clave en el perfil del usuario de Windows. Se consulta el
+    # usuario, luego la sesion y por ultimo el equipo, para que el worker vea la
+    # clave nueva aunque ya estuviera iniciado cuando el usuario la pego.
+    foreach ($scope in @('User', 'Process', 'Machine')) {
+        try {
+            $value = [Environment]::GetEnvironmentVariable($ApiKeyEnv, $scope)
+            if (-not [string]::IsNullOrWhiteSpace($value)) { return $value.Trim() }
+        }
+        catch { }
+    }
+    return ''
+}
+
 function Test-ECApiKeyAvailable {
     param(
         [string]$ApiKeyEnv = 'OPENROUTER_API_KEY',
         [object]$Config = (Get-ECConfig)
     )
     if ([string]::IsNullOrWhiteSpace($ApiKeyEnv)) { return $false }
-    $value = [Environment]::GetEnvironmentVariable($ApiKeyEnv)
-    return (-not [string]::IsNullOrWhiteSpace($value))
+    return (-not [string]::IsNullOrWhiteSpace((Get-ECApiKey -ApiKeyEnv $ApiKeyEnv)))
 }
 
 function Get-ECProviderStatus {
@@ -363,7 +379,7 @@ function Invoke-ECApiChat {
     $request.Timeout = [int]$Config.generation.requestTimeoutSec * 1000
     $request.ReadWriteTimeout = [int]$Config.generation.requestTimeoutSec * 1000
     $request.ContentLength = $payload.Length
-    $apiKey = [Environment]::GetEnvironmentVariable($provider.ApiKeyEnv)
+    $apiKey = Get-ECApiKey -ApiKeyEnv $provider.ApiKeyEnv
     [void]$request.Headers.Add('Authorization', "Bearer $apiKey")
     if ($provider.Id -ieq 'openrouter') {
         [void]$request.Headers.Add('HTTP-Referer', 'https://github.com/nicotips27/agente-IA27-terminal')
@@ -511,5 +527,5 @@ Export-ModuleMember -Function @(
     'Start-ECProvider', 'Stop-ECProvider', 'Set-ECProviderModel', 'Set-ECLocalModel',
     'Get-ECProviderStatus', 'Invoke-ECChat',
     'Get-ECApiProviders', 'Get-ECApiProvider', 'Resolve-ECApiModel',
-    'Test-ECApiKeyAvailable', 'Set-ECApiModel'
+    'Get-ECApiKey', 'Test-ECApiKeyAvailable', 'Set-ECApiModel'
 )

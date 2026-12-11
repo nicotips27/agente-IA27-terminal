@@ -528,7 +528,7 @@ function Invoke-ECSlashCommand {
         }
         'agent' {
             if (-not $argument) {
-                $selectedAgent = Select-ECMenuItem -Items @(Get-ECAgentOptions -SelectableOnly) -Title 'Seleccionar agente primary/all'
+                $selectedAgent = Select-ECMenuItem -Items @(Get-ECAgentOptions -SelectableOnly) -Title 'Seleccionar agente primary/all' -Kind 'agent'
                 if (-not $selectedAgent) { break }
                 $argument = [string]$selectedAgent.Value
             }

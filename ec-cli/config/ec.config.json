@@ -88,6 +88,217 @@
           "license": "revisar terminos en groq.com"
         }
       ]
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA",
+      "baseUrl": "https://integrate.api.nvidia.com/v1",
+      "apiKeyEnv": "NVIDIA_API_KEY",
+      "models": [
+        {
+          "id": "google/gemma-3-4b-it",
+          "name": "google/gemma-3-4b-it",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "minimaxai/minimax-m3.1-flash",
+          "name": "minimaxai/minimax-m3.1-flash",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "mistralai/mistral-large-4-1t-a52b",
+          "name": "mistralai/mistral-large-4-1t-a52b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "moonshotai/kimi-k3.1-pro",
+          "name": "moonshotai/kimi-k3.1-pro",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/ai-synthetic-video-detector",
+          "name": "nvidia/ai-synthetic-video-detector",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/cosmos-reason2-8b",
+          "name": "nvidia/cosmos-reason2-8b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/embed-qa-4",
+          "name": "nvidia/embed-qa-4",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/ising-calibration-1.5-31b",
+          "name": "nvidia/ising-calibration-1.5-31b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/llama-3.1-nemoguard-8b-topic-control",
+          "name": "nvidia/llama-3.1-nemoguard-8b-topic-control",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/llama-3.1-nemotron-safety-guard-8b-v3",
+          "name": "nvidia/llama-3.1-nemotron-safety-guard-8b-v3",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1",
+          "name": "nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/llama-3.2-nv-embedqa-1b-v1",
+          "name": "nvidia/llama-3.2-nv-embedqa-1b-v1",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "name": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "name": "nvidia/nemotron-3-ultra-550b-a55b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-bolt-e4b",
+          "name": "nvidia/nemotron-3.5-bolt-e4b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-content-safety",
+          "name": "nvidia/nemotron-3.5-content-safety",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-embed-1b",
+          "name": "nvidia/nemotron-3.5-embed-1b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-embed-8b",
+          "name": "nvidia/nemotron-3.5-embed-8b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "name": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nv-embedqa-mistral-7b-v2",
+          "name": "nvidia/nv-embedqa-mistral-7b-v2",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/nvclip",
+          "name": "nvidia/nvclip",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "nvidia/riva-translate-4b-instruct-v2",
+          "name": "nvidia/riva-translate-4b-instruct-v2",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "perplexity-ai/pplx-decider-v1.3",
+          "name": "perplexity-ai/pplx-decider-v1.3",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "poolside/laguna-xs-2.1",
+          "name": "poolside/laguna-xs-2.1",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "snowflake/arctic-embed-l",
+          "name": "snowflake/arctic-embed-l",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "stepfun-ai/step-5-preview",
+          "name": "stepfun-ai/step-5-preview",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "thinkingmachines/inkling-2-small",
+          "name": "thinkingmachines/inkling-2-small",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        },
+        {
+          "id": "z-ai/glm-5.3-flash",
+          "name": "z-ai/glm-5.3-flash",
+          "context": 8192,
+          "tools": true,
+          "license": "revisar terminos de NVIDIA"
+        }
+      ]
     }
   ],
   "generation": {

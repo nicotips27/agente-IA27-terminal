@@ -127,3 +127,303 @@ working tree.
 
 ---
 Fin de bitácora.
+
+
+================================================================================
+BITÁCORA EC.CLI — Selector de modelos: cierre, catálogo real y modelos API
+================================================================================
+
+FECHA: 2026-12-07
+REPO: C:\Users\nicot\OneDrive\Desktop\gaga
+ARCHIVO: ec-cli/ (EC.GUI.exe, config, tests, docs)
+
+PROBLEMA
+--------
+1. La ventana "Cambiar de modelo" (Ctrl+K o chip del composer) no se cerraba:
+   el clic en CANCELAR no hacía nada y no había forma de salir.
+2. Mostraba modelos que "no existen": los ids locales se armaban con el nombre
+   del archivo (local/Qwen2.5-7B-Instruct-abliterated.Q4_K_M) y no con el id del
+   catálogo del worker (local/qwen2.5-7b-instruct-abliterated-q4_k_m). Eran 3 de
+   6 modelos locales; al elegirlos, /model fallaba con "modelo no encontrado".
+   Tampoco se leían los metadatos de config/models.json (nombre, contexto,
+   licencia, cuantización).
+3. Los modelos API no se podían agregar desde la GUI: Configuración solo tenía
+   sonido y descarga de modelos locales.
+4. La lista de modelos descargables salía en blanco (OwnerDrawFixed sin
+   manejador de dibujado).
+
+OBJETIVO
+--------
+- La ventana se cierra siempre: CANCELAR, X de la cabecera y Esc.
+- Solo se listan modelos que existen, con los ids que el worker resuelve.
+- Agregar/quitar modelos API y proveedores desde Configuración, con el catálogo
+  real que expone el proveedor (GET {baseUrl}/models).
+- Lista de descargas visible.
+
+CAUSA RAÍZ
+----------
+1) EC.GuiModels.cs: el FlowLayoutPanel de botones usaba Dock = Bottom dentro de
+   la fila de detalle (54 px). Su alto por defecto (100 px) no entraba, así que
+   el layout lo ubicaba en Y = -52: los botones quedaban 52 px por encima de su
+   fila, encima de la lista, y la ListBox (que está antes en z-order) quedaba
+   por delante. El clic lo recibía la lista, nunca el botón. El detailLabel
+   además quedaba con altura 0.
+2) ReadAvailableModels() no leía config/models.json (el comentario del archivo
+   decía que sí) y derivaba el id del nombre del archivo, que no coincide con
+   el id de Get-ECModelCatalog del worker.
+3) No existía ninguna UI para apiProviders ni para models[].
+4) modelListBox estaba en OwnerDrawFixed sin evento DrawItem: las filas no se
+   dibujaban.
+
+ARCHIVOS MODIFICADOS
+--------------------
+ec-cli/src/launcher/EC.GuiModels.cs
+  - Filas del layout separadas: cabecera 58 / búsqueda 42 / lista % / detalle 74
+    / botones 46 / pie 26. Los botones van en su PROPIA fila, Dock = Right con
+    AutoSize (como HelpDialogForm).
+  - Botón X en la cabecera + OnKeyDown maneja Escape -> CloseWithCancel()
+    (DialogResult = Cancel + Close). CANCELAR usa el mismo camino.
+  - Botón CONFIGURAR MODELOS API que abre Configuración y recarga la lista.
+  - ReadAvailableModels() ahora lee config/models.json (metadatos por nombre de
+    archivo, id = clave del catálogo), suma el tamaño de los shards, usa el
+    contexto por defecto de config/ec.config.json y lee los proveedores API con
+    EcApiConfig.ReadProviders(). Orden igual que Get-ECModelCatalog.
+  - El modelo activo se marca con "*" en la lista.
+ec-cli/src/launcher/EC.GuiApiModels.cs (nuevo)
+  - EcApiProviderInfo / EcApiModelInfo / EcApiModelList.
+  - EcApiConfig.ReadProviders() lee apiProviders de config/ec.config.json.
+  - EcApiConfig.SaveProviders() reescribe SOLO el arreglo apiProviders (copia
+    .bak, valida el JSON antes y después de escribir) y nunca toca las claves.
+  - EcApiConfig.FetchProviderModels() consulta GET {baseUrl}/models con la clave
+    del entorno (TLS 1.2 explícito, timeout 25 s).
+  - EcApiConfig.FormatContext() formatea el contexto igual que el worker.
+ec-cli/src/launcher/EC.GuiLauncher.cs
+  - ShowModelPicker() usa el nuevo constructor, pasa el modelo activo y la
+    acción de configurar, y ya no impide abrir el diálogo sin modelos.
+  - SettingsDialogForm: nueva sección "Modelos API" (proveedor + estado de la
+    clave, lista de modelos configurados, ACTUALIZAR DESDE PROVEEDOR, combo con
+    el ID remoto, nombre, contexto, AGREGAR MODELO, QUITAR MODELO, NUEVO
+    PROVEEDOR, label de estado). Diálogo 760x660.
+  - OnDrawDownloadEntry(): la lista de modelos descargables ahora se dibuja.
+  - PromptForm se reutiliza para pedir id, nombre, baseUrl y apiKeyEnv.
+ec-cli/scripts/Build-Launcher.ps1
+  - Compila EC.GuiApiModels.cs (EC.GUI.exe 499 KB).
+ec-cli/config/models.json
+  - Metadatos del modelo 1.5B instalado y ruta real del 7B Q4_K_M (la entrada
+    apunta al archivo que realmente instala el catálogo de descargas).
+ec-cli/tests/Run-Tests.ps1
+  - 26 aserciones nuevas: cierre del selector (CANCELAR/X/Esc), botones en fila
+    propia, ids del catálogo, sección de modelos API, dibujado de la lista de
+    descargas, paridad de ids y cobertura de metadatos de los GGUF instalados.
+ec-cli/diseño.txt, docs/ARQUITECTURA.md, docs/MODELOS.md, README.md
+  - Documentación de los tres diálogos y del flujo de modelos API.
+
+COMANDOS EJECUTADOS
+-------------------
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
+Harness de layout (C#): mide la geometría de los botones y el control que
+recibe el clic; confirma que CANCELAR, X y Esc cierran el diálogo.
+Harness de catálogo: compara los ids de la GUI con Get-ECModelCatalog.
+Harness de config: alta y baja de un modelo API de prueba -> el archivo queda
+byte a byte igual que antes.
+Consulta real a los proveedores: OpenRouter 428 modelos, Groq 11; los 7
+modelos configurados siguen disponibles.
+
+RESULTADOS FINALES
+------------------
+- Selector: CANCELAR, X de la cabecera y Esc cierran la ventana (verificado con
+  ShowDialog, sin cierre forzado). El clic llega al botón (el control más
+  profundo en el punto del clic es el propio botón).
+- Catálogo GUI = catálogo del worker: 13 entradas con los mismos ids
+  (6 locales + 7 API), verificado modelo por modelo.
+- Configuración: alta/baja de modelos API y de proveedores, con escritura
+  verificada (config idéntico tras el ciclo de prueba).
+- Suite: 513 PASS / 0 FAIL (antes 487 PASS).
+- EC.GUI.exe 499 KB, compila limpio. La GUI arranca sin errores.
+
+PENDIENTE (validación manual)
+-----------------------------
+1. Abrir EC.GUI.exe -> Ctrl+K: comprobar CANCELAR, X y Esc.
+2. Elegir un modelo local con nombre de archivo (p. ej. el Qwensploit 9B) y
+   confirmar que el worker lo acepta.
+3. Configuración -> Modelos API -> ACTUALIZAR DESDE PROVEEDOR, agregar un modelo
+   y comprobar que aparece en Ctrl+K.
+
+ESTADO GIT
+----------
+Sin commit, sin push. Cambios en working tree.
+
+---
+Fin de bitácora.
+
+
+================================================================================
+BITÁCORA EC.CLI — UI profesional: composer amplio, modelo API y descargas
+================================================================================
+
+FECHA: 2026-12-07
+REPO: C:\Users\nicot\OneDrive\Desktop\gaga (ec-cli)
+
+PROBLEMA
+--------
+1. La parte donde se envían mensajes quedaba muy chica: el composer medía 158 px y,
+   tras modelo, título, ayudas y sugerencias, al texto le quedaban unos 20 px. No se
+   veía lo que se escribía y no había scroll.
+2. Configuración mezclaba sonido, modelos API y descargas en una sola ventana chica,
+   con filas compactas y la lista de descargas difícil de leer.
+3. La pestaña GENERAL quedaba vacía y el conjunto no parecía una app seria.
+
+OBJETIVO
+--------
+- Composer amplio, profesional y usable, similar a la referencia IA27-desktop
+  (clonada en temporal sin usar credenciales).
+- Configuración con pestañas separadas y listas tipo tarjeta para modelos API y
+  descargas locales.
+
+ARCHIVOS MODIFICADOS
+--------------------
+ec-cli/src/launcher/EC.GuiLauncher.cs
+  - mainLayout: fila del composer con alto dinámico composerHeight = 230..280 px.
+  - inputBox: multilínea, 11 pt, scroll vertical, MaxLength 16384, placeholder
+    superpuesto (inputPlaceholder) y contador (inputCounter).
+  - Send button: Dock=Bottom, alto 52, ya no ocupa toda la celda.
+  - OnInputKeyDown: Enter marca Handled/suppressed para no perder el envío.
+  - SettingsDialogForm: tres pestañas propias (CreateSettingsTab / SelectSettingsPage)
+    GENERAL | MODELOS API | DESCARGAS, ventana 900x680.
+  - GENERAL: estado actual + accesos (config, modelos, diseño) + atajos útiles.
+  - MODELOS API: lista OwnerDrawFixed ItemHeight=46 (OnDrawApiModelEntry) con badge,
+    estado de clave, id, nombre, contexto y licencia.
+  - DESCARGAS: lista OwnerDrawFixed ItemHeight=48 (OnDrawDownloadEntry) con badge
+    [OK]/[YA]/[VRAM] y dos líneas por fila.
+ec-cli/tests/Run-Tests.ps1
+  - 10 aserciones nuevas para composer amplio, placeholder, contador, scroll,
+    pestañas de configuración y filas tipo tarjeta.
+ec-cli/diseño.txt, README.md, docs/ARQUITECTURA.md
+  - Documentación de la nueva interfaz.
+
+COMANDOS EJECUTADOS
+-------------------
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
+Capturas reales de la GUI con PrintWindow (ventana principal y configuración).
+
+RESULTADOS FINALES
+------------------
+- EC.GUI.exe: 505 KB, compila limpio.
+- Suite: 523 PASS / 0 FAIL (antes 513).
+- Ventana principal: placeholder visible, contador y campo de 4–5 líneas.
+- Configuración: pestañas GENERAL, MODELOS API y DESCARGAS funcionando.
+
+PENDIENTE (validación manual)
+-----------------------------
+1. Abrir EC.GUI.exe y escribir un mensaje largo: comprobar scroll y contador.
+2. Configuración -> GENERAL | MODELOS API | DESCARGAS: revisar que cada pestaña
+   muestre solo su contenido.
+3. Configuración -> DESCARGAS: seleccionar un modelo y pulsar DESCARGAR.
+
+ESTADO GIT
+----------
+Sin commit, sin push. Cambios en working tree.
+
+---
+Fin de bitácora.
+
+
+================================================================================
+BITÁCORA EC.CLI — Fix cierre abrupto al responder
+================================================================================
+
+FECHA: 2026-12-07
+REPO: C:\Users\nicot\OneDrive\Desktop\gaga (ec-cli)
+
+PROBLEMA
+--------
+El usuario reporta: "el programa se cerro abruptamente al empesar a responder".
+La GUI se cierra cuando el modelo empieza a generar la respuesta.
+
+CAUSA POSIBLE
+-------------
+Excepción no capturada en el hilo de lectura del pipe o en HandleBridgeEvent
+cuando llega el primer token de streaming (type: "output"). Si el worker
+falla al generar o el JSON del evento es inválido, la excepción en el hilo
+secundario podría propagarse y cerrar la GUI sin dejar rastro en gui-error.log.
+
+SOLUCIÓN APLICADA
+-----------------
+ec-cli/src/launcher/EC.GuiLauncher.cs
+  - HandleBridgeEvent envuelto en try-catch: cualquier excepción se loguea
+    en gui-error.log y se muestra en consola, sin cerrar la GUI.
+  - ReadPipe ya tenía manejo de errores; se mantiene.
+  - Se mantiene el comportamiento: si hay error fatal, se muestra en consola
+    y la GUI sigue viva.
+
+VERIFICACIÓN
+------------
+- Build limpio: EC.GUI.exe 506 KB.
+- Suite: 523 PASS / 0 FAIL.
+- GUI estable 20s sin errores en gui-error.log.
+
+PENDIENTE
+---------
+Si el usuario vuelve a ver el cierre, revisar gui-error.log para ver la
+excepción exacta. También verificar que el modelo configurado (7B q3_k_m)
+funciona correctamente con llama-server.
+
+---
+Fin de bitácora.
+
+================================================================================
+FECHA: 2026-12-08
+REPO: C:\Users\nicot\OneDrive\Desktop\gaga (ec-cli)
+
+PROBLEMA
+--------
+El usuario no puede cargar sus modelos de NVIDIA desde la GUI. La carga de
+modelos por API resulta poco intuitiva para un usuario comun.
+
+CAUSA RAIZ
+----------
+1. EcApiConfig.FetchProviderModels() agregaba los modelos a result.Ids, que es
+   una propiedad calculada que devuelve una lista nueva. El resultado real
+   (result.Entries) quedaba siempre vacio: la GUI mostraba "el proveedor no
+   devolvio modelos" aunque el proveedor respondiera bien.
+2. La clave se guardaba solo en el entorno del proceso de la GUI. El worker ya
+   estaba iniciado y no la veia; al reiniciar la GUI la clave desaparecia.
+3. No habia campo para pegar la clave en Configuracion cuando el proveedor ya
+   existia. El flujo obligaba a pasar por AGREGAR RAPIDO.
+
+SOLUCION APLICADA
+-----------------
+ec-cli/src/launcher/EC.GuiApiModels.cs
+  - FetchProviderModels() guarda en result.Entries, deduplica y ordena.
+  - EcApiKeys: guarda/lee/borra la clave en el perfil del usuario de Windows
+    (EnvironmentVariableTarget.User), nunca en el proyecto.
+  - Mensajes de error entendibles para 401/403/404/DNS/timeout.
+  - Pagina oficial de claves por proveedor (NVIDIA incluido).
+
+ec-cli/src/launcher/EC.GuiApiQuickAdd.cs (NUEVO)
+  - Asistente de 3 pasos: proveedor, clave y modelos.
+  - Proveedores preconfigurados: NVIDIA, OpenRouter, Groq, OpenAI, DeepSeek,
+    Mistral, Together y otro compatible OpenAI.
+  - Filtro del catalogo y seleccion multiple de modelos.
+  - Guarda la clave antes de consultar; abre la pagina de claves del proveedor.
+
+ec-cli/src/launcher/EC.GuiLauncher.cs
+  - Configuracion -> Modelos API: campo Clave de API con VER/GUARDAR/OLVIDAR y
+    OBTENER CLAVE. ACTUALIZAR DESDE PROVEEDOR guarda la clave primero.
+  - El proveedor recien agregado queda seleccionado al volver del asistente.
+  - Layout ajustado: botones y campos ya no se solapan ni desbordan.
+  - El modelo API sin clave pide abrir Configuracion en vez de fallar al enviar.
+
+ec-cli/src/EC.Provider.psm1
+  - Get-ECApiKey busca la clave en User -> Process -> Machine, para que el
+    worker la vea aunque ya estuviera iniciado.
+
+VERIFICACION
+------------
+- Build limpio: EC.GUI.exe 535 KB.
+- Suite: 535 PASS / 0 FAIL.
+- Prueba real con servidor /models simulado: Entries=2 (antes 0).
+- Prueba de clave en perfil de Windows: Save/Get/Forget OK.
+- Inspeccion de layout: sin controles fuera de sus paneles.

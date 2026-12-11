@@ -11,3 +11,7 @@ __pycache__/
 EC.exe
 EC.GUI.exe
 src/launcher/ec.ico
+
+# Copias de seguridad que genera EcApiConfig.SaveProviders
+config/*.bak
+

@@ -517,6 +517,16 @@ Assert-Contains $guiSource 'SettingsDialogForm' 'La GUI incluye un dialogo de co
 Assert-Contains $guiSource 'EcGlyphKind.Gear' 'El boton de configuracion usa el icono de engranaje'
 Assert-Contains $guiSource 'soundCheckBox' 'El dialogo de configuracion tiene checkbox de sonido'
 Assert-Contains $guiSource 'modelListBox' 'El dialogo de configuracion lista modelos descargables'
+Assert-Contains $guiSource 'composerHeight' 'El composer reserva varias lineas reales de texto'
+Assert-Contains $guiSource 'inputPlaceholder' 'El campo de mensaje tiene placeholder visible'
+Assert-Contains $guiSource 'inputCounter' 'El campo de mensaje muestra el contador de caracteres'
+Assert-Contains $guiSource 'ScrollBars.Vertical' 'El campo de mensaje se puede desplazar cuando es largo'
+Assert-Contains $guiSource 'CreateSettingsTab' 'La configuracion usa pestanas propias'
+Assert-Contains $guiSource 'SelectSettingsPage' 'Cada pestana muestra solo su panel'
+Assert-Contains $guiSource 'OnDrawApiModelEntry' 'Los modelos API se muestran como filas con estado'
+Assert-Contains $guiSource 'ItemHeight = 46' 'La lista de modelos API usa filas altas tipo tarjeta'
+Assert-Contains $guiSource 'ItemHeight = 48' 'La lista de descargas usa filas altas tipo tarjeta'
+Assert-Contains $guiSource 'ActiveModelForSettings' 'La configuracion informa el modelo activo'
 Assert-Contains $guiSource 'DownloadSelectedModel' 'El dialogo permite descargar modelos'
 Assert-Contains $guiSource 'GetAvailableVRAM' 'El dialogo detecta VRAM disponible'
 Assert-Contains $guiSource 'EstimateVRAM' 'El dialogo estima VRAM requerida por modelo'
@@ -652,6 +662,105 @@ Assert-Contains $guiSource 'UpdateModelChip' 'El chip del composer muestra el mo
 Assert-Contains $guiSource 'case Keys.K:' 'El atajo Ctrl+K abre el selector rapido de modelo'
 Assert-Contains $buildSource '$guiModelsSource' 'El build compila tambien el selector de modelos'
 
+# --- Selector de modelos: se cierra y solo lista modelos que existen ----------
+Assert-Contains $guiModelsSource 'CloseWithCancel' 'El selector de modelos tiene una salida unica para cerrar'
+Assert-Contains $guiModelsSource 'Keys.Escape' 'La tecla Esc cierra el selector de modelos'
+Assert-Contains $guiModelsSource 'CANCELAR' 'El selector de modelos ofrece el boton CANCELAR'
+Assert-Contains $guiModelsSource 'headerClose' 'El selector de modelos tiene boton de cierre en la cabecera'
+Assert-NotContains $guiModelsSource 'buttons.Dock = DockStyle.Bottom;' 'Los botones del selector no se anclan al fondo (se solapaban con la lista)'
+Assert-Contains $guiModelsSource 'buttons.Dock = DockStyle.Right;' 'Los botones del selector van en su propia fila, a la derecha'
+Assert-Contains $guiModelsSource 'config", "models.json"' 'El selector lee los metadatos de config/models.json'
+Assert-Contains $guiModelsSource 'EcApiConfig.ReadProviders' 'El selector lee los proveedores API de config/ec.config.json'
+Assert-Contains $guiModelsSource '"local/" + modelId' 'El id local del selector usa el id canonico del catalogo'
+Assert-Contains $guiModelsSource 'CONFIGURAR MODELOS API' 'El selector abre la configuracion de modelos API'
+Assert-Contains $guiSource 'new ModelPickerForm(models, activeModel' 'La ventana principal pasa el modelo activo al selector'
+
+# --- Selector de workspace en la GUI (Ctrl+2 y boton Workspace) -------------
+$guiWorkspacesSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiWorkspaces.cs') -Raw -Encoding UTF8
+Assert-Contains $guiWorkspacesSource 'class WorkspacePickerForm' 'La GUI tiene selector grafico de workspace'
+Assert-Contains $guiWorkspacesSource 'class EcWorkspaceEntry' 'El selector de workspace tiene filas propias'
+Assert-Contains $guiWorkspacesSource '"Actual"' 'El selector muestra la carpeta actual'
+Assert-Contains $guiWorkspacesSource '"Recientes"' 'El selector muestra las carpetas recientes'
+Assert-Contains $guiWorkspacesSource '"Carpetas"' 'El selector permite subir a la carpeta padre'
+Assert-Contains $guiWorkspacesSource '"Atajos"' 'El selector ofrece atajos del sistema'
+Assert-Contains $guiWorkspacesSource '"Subcarpetas"' 'El selector lista las subcarpetas'
+Assert-Contains $guiWorkspacesSource 'FolderBrowserDialog' 'El selector abre el explorador de carpetas de Windows'
+Assert-Contains $guiWorkspacesSource 'Incluir subcarpetas anidadas' 'El selector puede incluir subcarpetas anidadas'
+Assert-Contains $guiWorkspacesSource 'GroupOrder' 'El selector agrupa las carpetas en el orden esperado'
+Assert-Contains $guiWorkspacesSource 'RelativeTime' 'El selector informa hace cuanto se uso cada carpeta'
+Assert-Contains $guiSource 'ShowWorkspacePicker' 'La ventana principal abre el selector de workspace'
+Assert-Contains $guiSource 'case Keys.D2: InvokeEcNavigationShortcut("Workspace")' 'Ctrl+2 abre el selector de workspace'
+Assert-Contains $guiSource 'new WorkspacePickerForm(entries, activeWorkspace' 'La ventana pasa el workspace activo al selector'
+Assert-Contains $guiSource 'WorkspacePickerForm.ReadBridgeEntries' 'La respuesta del selector de workspace llega por el puente'
+Assert-Contains $guiSource 'QueueCommand("/workspace "' 'El selector envia la ruta elegida al worker'
+Assert-Contains $buildSource '$guiWorkspacesSource' 'El build compila tambien el selector de workspace'
+
+# --- El bridge acepta valores libres para rutas elegidas fuera de la lista ----
+$bridgeSource = Get-Content -LiteralPath (Join-Path $root 'src/EC.Bridge.psm1') -Raw -Encoding UTF8
+Assert-Contains $bridgeSource 'AllowCustom' 'La seleccion por GUI acepta un valor libre'
+Assert-Contains $bridgeSource "'custom'" 'La respuesta de la GUI puede marcar un valor libre'
+Assert-Contains $bridgeSource 'Kind' 'La seleccion por GUI indica de que selector se trata'
+$uiSource = Get-Content -LiteralPath (Join-Path $root 'src/EC.UI.psm1') -Raw -Encoding UTF8
+Assert-Contains $uiSource 'AllowCustomPath' 'El selector de workspace pide valores libres a la GUI'
+Assert-Contains $uiSource "-Kind 'workspace'" 'El selector de workspace se identifica ante la GUI'
+
+# --- Selector de agentes en la GUI (Ctrl+4 y boton Agente) ------------------
+$guiAgentsSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiAgents.cs') -Raw -Encoding UTF8
+Assert-Contains $guiAgentsSource 'class AgentPickerForm' 'La GUI tiene selector grafico de agentes'
+Assert-Contains $guiAgentsSource 'config", "agents.json"' 'El selector de agentes lee config/agents.json'
+Assert-Contains $guiAgentsSource 'IsSelectable' 'El selector distingue agentes de subagentes'
+Assert-Contains $guiAgentsSource 'ToolsLabel' 'El selector muestra las herramientas de cada agente'
+Assert-Contains $guiAgentsSource 'Temperature' 'El selector muestra la temperatura de cada agente'
+Assert-Contains $guiAgentsSource 'Solo agentes seleccionables' 'El selector puede ocultar los subagentes'
+Assert-Contains $guiSource 'ShowAgentPicker' 'La ventana principal abre el selector de agentes'
+Assert-Contains $guiSource 'case Keys.D4: InvokeEcNavigationShortcut("Agente")' 'Ctrl+4 abre el selector de agentes'
+Assert-Contains $guiSource 'new AgentPickerForm(agents, activeAgent' 'La ventana pasa el agente activo al selector'
+Assert-Contains $guiSource 'QueueCommand("/agent "' 'El selector de agentes envia /agent al worker'
+Assert-Contains $buildSource '$guiAgentsSource' 'El build compila tambien el selector de agentes'
+$replAgentSource = Get-Content -LiteralPath (Join-Path $root 'src/EC.REPL.psm1') -Raw -Encoding UTF8
+Assert-Contains $replAgentSource "-Kind 'agent'" 'El comando /agent usa el selector grafico'
+Assert-Contains $guiSource 'String.Equals(evt.kind, "agent"' 'La respuesta del selector de agentes llega por el puente'
+Assert-Contains $guiSource 'ShowModelPicker' 'La barra lateral abre el selector de modelos propio'
+Assert-Contains $guiSource 'OnDrawOption' 'El selector generico dibuja dos lineas por opcion'
+Assert-Contains $guiSource 'optionTitleFont' 'El selector generico reutiliza fuentes (sin fugas GDI)'
+
+# --- Configuracion: los modelos API se agregan desde la interfaz --------------
+$guiApiSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiApiModels.cs') -Raw -Encoding UTF8
+Assert-Contains $guiApiSource 'class EcApiConfig' 'La GUI tiene un gestor del catalogo de proveedores API'
+Assert-Contains $guiApiSource 'FetchProviderModels' 'La GUI consulta los modelos que ofrece el proveedor'
+Assert-Contains $guiApiSource 'SaveProviders' 'La GUI guarda los modelos API en config/ec.config.json'
+Assert-Contains $guiApiSource 'ReplaceApiProvidersArray' 'La GUI reescribe solo la seccion apiProviders del config'
+Assert-Contains $guiSource 'apiProviderCombo' 'La configuracion permite elegir proveedor API'
+Assert-Contains $guiSource 'apiRemoteModelCombo' 'La configuracion permite elegir el modelo remoto'
+Assert-Contains $guiSource 'AddApiModel' 'La configuracion permite agregar un modelo API'
+Assert-Contains $guiSource 'RemoveApiModel' 'La configuracion permite quitar un modelo API'
+Assert-Contains $guiSource 'AddApiProvider' 'La configuracion permite agregar un proveedor API'
+Assert-Contains $guiSource 'FetchProviderModels' 'La configuracion consulta el catalogo real del proveedor'
+Assert-Contains $guiSource 'OnDrawDownloadEntry' 'La lista de modelos descargables se dibuja (antes salia en blanco)'
+Assert-Contains $buildSource '$guiApiModelsSource' 'El build compila tambien el gestor de modelos API'
+$guiApiQuickAddSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiApiQuickAdd.cs') -Raw -Encoding UTF8
+Assert-Contains $buildSource '$guiApiQuickAddSource' 'El build compila el dialogo guiado de alta de API'
+Assert-Contains $guiApiSource 'result.Entries.Add(display)' 'El catalogo API guarda los modelos en Entries (antes la lista quedaba vacia)'
+Assert-True (-not $guiApiSource.Contains('result.Ids.Add(display)')) 'El catalogo API no escribe en la lista calculada Ids'
+Assert-Contains $guiApiSource 'EnvironmentVariableTarget.User' 'La GUI guarda la clave en el perfil del usuario de Windows'
+Assert-Contains $guiApiSource 'build.nvidia.com/settings/api-keys' 'La GUI ofrece la pagina de claves de NVIDIA'
+Assert-Contains $guiApiQuickAddSource 'CheckedListBox' 'El alta de API permite marcar varios modelos a la vez'
+Assert-Contains $guiApiQuickAddSource 'NVIDIA_API_KEY' 'El alta de API trae NVIDIA preconfigurado'
+Assert-Contains $guiApiQuickAddSource 'EcApiKeys.Save' 'El alta de API guarda la clave para el worker'
+
+# --- Paridad de ids entre la GUI y el worker ---------------------------------
+$workerCatalogIds = @((Get-ECModelCatalog -Config $apiConfig) | ForEach-Object { $_.Id })
+Assert-True ($workerCatalogIds.Count -ge 2) 'El catalogo del worker tiene modelos locales y API'
+$duplicateCatalogIds = @($workerCatalogIds | Group-Object | Where-Object { $_.Count -gt 1 })
+Assert-True ($duplicateCatalogIds.Count -eq 0) 'No hay ids repetidos en el catalogo de modelos'
+$localModelsJson = Get-Content -LiteralPath (Join-Path $root 'config/models.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$installedGguf = @(Get-ChildItem -LiteralPath (Join-Path $root 'models') -Filter '*.gguf' -File -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notlike 'ec-test-*' })
+$catalogFiles = @($localModelsJson.providers.local.models.PSObject.Properties | ForEach-Object { [System.IO.Path]::GetFileName([string]$_.Value.file) })
+$catalogFiles += @((Get-Content -LiteralPath (Join-Path $root 'config/model-catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json).models | ForEach-Object { [string]$_.file })
+$unknownGguf = @($installedGguf | Where-Object { $catalogFiles -notcontains $_.Name })
+Assert-True ($unknownGguf.Count -eq 0) 'Todo GGUF instalado tiene metadatos o entrada de descarga'
+
 # --- Proveedores API: nada inventado, todo declarado y coherente -----------
 $apiConfigRaw = Get-Content -LiteralPath (Join-Path $root 'config/ec.config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $apiProvidersDeclared = @($apiConfigRaw.apiProviders)
@@ -667,6 +776,12 @@ Assert-True ($apiModelNoCtx.Count -eq 0) 'Todo modelo API declara su tamano de c
 $providerSourceApi = Get-Content -LiteralPath (Join-Path $root 'src/EC.Provider.psm1') -Raw -Encoding UTF8
 Assert-True (-not $providerSourceApi.Contains('repoMap')) 'El proveedor API no mapea modelos a mano'
 Assert-Contains $providerSourceApi 'Invoke-ECApiChat' 'El proveedor API reutiliza el parseo SSE compatible OpenAI'
+Assert-Contains $providerSourceApi 'Get-ECApiKey' 'El worker resuelve la clave API desde un unico helper'
+Assert-Contains $providerSourceApi "'User'" 'El worker busca la clave API en el perfil del usuario'
+[Environment]::SetEnvironmentVariable('EC_TEST_API_KEY', 'clave-de-prueba', 'Process')
+Assert-True ((Get-ECApiKey -ApiKeyEnv 'EC_TEST_API_KEY') -eq 'clave-de-prueba') 'El worker lee la clave API de la sesion'
+Assert-True (Test-ECApiKeyAvailable -ApiKeyEnv 'EC_TEST_API_KEY' -Config $apiConfig) 'La validacion de clave API usa el helper'
+[Environment]::SetEnvironmentVariable('EC_TEST_API_KEY', $null, 'Process')
 $uiSourceApi = Get-Content -LiteralPath (Join-Path $root 'src/EC.UI.psm1') -Raw -Encoding UTF8
 Assert-True ($uiSourceApi.Contains("'api'")) 'El catalogo de la interfaz distingue modelos locales de modelos API'
 $bridgeSourceApi = Get-Content -LiteralPath (Join-Path $root 'src/EC.Bridge.psm1') -Raw -Encoding UTF8

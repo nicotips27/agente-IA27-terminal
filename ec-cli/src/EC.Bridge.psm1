@@ -35,7 +35,7 @@ function Start-ECGuiBridge {
         GuiReader           = $reader
         GuiWriter           = $writer
         ConfirmationHandler = { param($Message) Invoke-ECGuiConfirmation -Message $Message }
-        SelectionHandler    = { param($Title, $Items) Invoke-ECGuiSelection -Title $Title -Items $Items }
+        SelectionHandler    = { param($Title, $Items, $AllowCustom, $Kind) Invoke-ECGuiSelection -Title $Title -Items $Items -AllowCustom:([bool]$AllowCustom) -Kind ([string]$Kind) }
         PromptHandler       = { param($Message) Invoke-ECGuiPrompt -Message $Message }
         OutputHandler       = { param($Payload) Write-ECGuiOutput -Payload $Payload }
     }
@@ -161,7 +161,9 @@ function Get-ECGuiOptionValue {
 function Invoke-ECGuiSelection {
     param(
         [string]$Title,
-        [object[]]$Items
+        [object[]]$Items,
+        [switch]$AllowCustom,
+        [string]$Kind = 'generic'
     )
 
     $options = @()
@@ -177,11 +179,27 @@ function Invoke-ECGuiSelection {
     }
 
     $id = [guid]::NewGuid().ToString('N')
-    [void](Write-ECGuiEvent @{ type = 'select'; id = $id; title = $Title; options = @($options) })
+    [void](Write-ECGuiEvent @{ type = 'select'; id = $id; title = $Title; kind = $Kind; options = @($options) })
     $response = Wait-ECGuiResponse -Id $id
     if (-not $response) { return $null }
 
     $selectedValue = [string]$response.value
+    $isCustom = $false
+    if ($response.PSObject.Properties['custom']) { $isCustom = [bool]$response.custom }
+
+    # La GUI puede devolver un valor libre (ruta escrita a mano o elegida con el
+    # explorador de carpetas). Se acepta tal cual, sin depender de la lista.
+    if ($AllowCustom -and $isCustom -and -not [string]::IsNullOrWhiteSpace($selectedValue)) {
+        return [pscustomobject]@{
+            Value       = $selectedValue
+            Label       = $selectedValue
+            Description = $selectedValue
+            Group       = 'Personalizado'
+            Marker      = ' '
+            SearchText  = $selectedValue
+        }
+    }
+
     for ($index = 0; $index -lt $Items.Count; $index++) {
         if ((Get-ECGuiOptionValue -Item $Items[$index] -Index $index) -eq $selectedValue) {
             return $Items[$index]
