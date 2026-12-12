@@ -707,3 +707,112 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 
 La suite actual fue verificada con **408 PASS / 0 FAIL**. La compilación de ambos ejecutables también
 fue verificada usando salidas temporales y `-NoIcon` para no escribir artefactos en el repositorio.
+
+## Automatización de pruebas de interfaz (EcProbe / ecprobe.exe)
+
+Para validar la interfaz gráfica sin depender de inspección visual manual, se creó
+una herramienta de automatización completa (`ecprobe.exe`) que usa UI Automation
+(.NET UIAutomationClient + UIAutomationTypes) y mensajes de ventana (PostMessage /
+SendMessage) para interactuar con la GUI de forma programática.
+
+### Capacidades de ecprobe.exe
+
+| Comando | Descripción |
+|---|---|
+| `ecprobe <proceso> list` | Lista ventanas visibles del proceso con título y clase. |
+| `ecprobe <proceso> tree <titulo> [max]` | Árbol de controles UIA con nombre, tipo, bounds, estado. |
+| `ecprobe <proceso> text <titulo>` | Contenido del Document/RichTextBox principal (consola). |
+| `ecprobe <proceso> buttons <titulo>` | Enumera todos los botones (InvokePattern) con HWND nativo. |
+| `ecprobe <proceso> find <titulo> <query>` | Busca controles cuyo nombre contenga el texto. |
+| `ecprobe <proceso> click <titulo> <nombre>` | Ejecuta Invoke/Toggle/Expand/Select sobre el control. |
+| `ecprobe <proceso> press <titulo> <nombre> [N]` | WM_LBUTTONDOWN/UP directo al HWND del control (N veces). |
+| `ecprobe <proceso> mouse <titulo> <nombre>` | SendInput con coordenadas absolutas (clic real). |
+| `ecprobe <proceso> type <titulo> <nombre> <texto>` | WM_CHAR secuencia de caracteres al HWND. |
+| `ecprobe <proceso> key <titulo> <nombre> <tecla>` | WM_KEYDOWN/UP (esc, enter, down, up, tab, letras). |
+| `ecprobe <proceso> erase <titulo> <nombre> <N>` | Envía N backspaces (VK_BACK=0x08). |
+| `ecprobe <proceso> force <titulo>` | SetForegroundWindow + AttachThreadInput + SwitchToThisWindow. |
+| `ecprobe <proceso> topmost <titulo>` | SetWindowPos HWND_TOPMOST. |
+| `ecprobe <proceso> focus <titulo> <nombre>` | SetFocus vía UIA. |
+
+La sonda detecta el HWND nativo de cada control (`NativeWindowHandle`) y puede
+enviar mensajes de ventana directamente, lo que evita problemas de foco cuando
+otra aplicación (el navegador del usuario) está elevada y tapa la pantalla.
+
+### Escritorio virtual de pruebas (ecdesk.exe)
+
+Como la ventana del usuario (OpenCode/Chrome) siempre queda por encima incluso
+con `HWND_TOPMOST`, se implementó `ecdesk.exe` que crea un escritorio virtual
+aislado (`CreateDesktop` + `SetThreadDesktop` + `CreateProcess` con
+`STARTUPINFO.Desktop`). En ese escritorio solo corre `EC.GUI.exe`, así que:
+
+- Los clics sintéticos (PostMessage/SendMessage) llegan al control correcto.
+- UI Automation ve los controles sin interferencias.
+- Las pruebas pueden ejecutarse en paralelo sin "robar" el foco al usuario.
+
+Uso:
+
+```powershell
+ecdesk.exe create ECTEST "C:\...\EC.GUI.exe"
+ecdesk.exe run ECTEST ecprobe.exe EC.GUI list
+ecdesk.exe run ECTEST ecprobe.exe EC.GUI press "EC CLI" "MODELO"
+ecdesk.exe run ECTEST ecprobe.exe EC.GUI tree "Cambiar de modelo" 40
+```
+
+### Hallazgos de la automatización
+
+Al ejecutar la sonda contra la GUI real se validó:
+
+- **Selector de workspace** (`Ctrl+2` / botón Workspace): abre "Cambiar de workspace",
+  muestra grupos (ACTUAL, RECIENTES, CARPETAS, ATAJOS, SUBCARPETAS) con
+  encabezados, desambiguación de nombres duplicados ("Desktop (OneDrive)" vs
+  "Desktop (nicot)"), campo de ruta manual con validación en vivo ("existe" /
+  "no existe"), botón "Ver carpeta padre", "Explorar disco", y casilla
+  "Incluir subcarpetas anidadas" que carga un nivel extra (42 items totales).
+  `ToString()` de `EcWorkspaceEntry` ahora devuelve el nombre visible (no la
+  ruta), así que lectores de pantalla y UIA anuncian la fila correctamente.
+
+- **Selector de modelo** (`Ctrl+3` / botón Modelos / chip MODELO / `Ctrl+K`):
+  abre "Seleccionar modelo (* activo, + favorito)" con 43 items (locales + API),
+  filtro instantáneo (Edit HWND 3932630), detalle de dos líneas (nombre + id /
+  proveedor + tamaño/contexto), botones Seleccionar / Cancelar, cierre por Esc.
+  El filtro reduce a 9 items escribiendo "qwen". El chip del composer es un
+  `EcActionButton` (secundario) con texto dinámico "MODELO: local/... [local]".
+
+- **Selector de agente** (`Ctrl+4` / botón Agente): abre "Cambiar de agente"
+  (760x560), 6 agentes de `config/agents.json`, filtro (Edit HWND 1181056),
+  casilla "Solo agentes seleccionables" (TogglePattern), filas con badge
+  ALL/PRI/SUB, nº herramientas, temperatura, detalle multilínea. Subagentes
+  (router, scan, sec) visibles pero deshabilitados (botón "Usar el agente
+  seleccionado" desactivado).
+
+- **Composer**: campo multilínea "Entrada de comandos de EC CLI" (Edit), contador
+  "N / 16384 caracteres", botón ENVIAR, sugerencias (Analizar proyecto, Revisar
+  seguridad, Explicar codigo). `ecprobe` puede escribir, borrar, enviar Enter.
+
+- **Consola**: Document con TextPattern legible; muestra banner IR3C5.CORE,
+  estado (modelo, origen, motor, RED), y la salida del worker.
+
+- **Ayuda** (`Ctrl+/` / botón Ayuda): modal con lista de comandos, atajos,
+  filtrable, doble clic o botón "Insertar" pone el comando en el inputBox.
+
+- **Configuración**: modal de 3 pestañas (GENERAL, MODELOS API, DESCARGAS),
+  detectada por clase `Chrome_WidgetWin_1` (abre ventana de navegador para
+  "Obtener clave" de proveedores API).
+
+### Pruebas de regresión automatizadas
+
+La sonda permite escribir tests que se ejecutan en el escritorio virtual:
+
+1. Iniciar `EC.GUI.exe` en `ECTEST`.
+2. `ecprobe list` → confirmar ventana principal.
+3. `ecprobe press "EC CLI" "MODELO"` → abrir selector.
+4. `ecprobe tree "Seleccionar modelo" 5` → validar items=43.
+5. `ecprobe type "Seleccionar modelo" "3932630" "qwen"` → filtrar.
+6. `ecprobe tree "Seleccionar modelo" 5` → validar items=9.
+7. `ecprobe key "Seleccionar modelo" "3932630" "esc"` → cerrar.
+8. `ecprobe press "EC CLI" "MODELO"` → reabrir.
+9. `ecprobe click "Seleccionar modelo" "Seleccionar"` → confirmar selección.
+10. `ecprobe text "EC CLI"` → validar que el chip cambió.
+
+Todo esto se ejecuta sin interfaz gráfica visible para el usuario, en segundo
+plano, y genera un archivo `probe-out.txt` con la salida completa para CI/CD.

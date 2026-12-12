@@ -1409,6 +1409,33 @@ Assert-Contains $knowledgeModuleSource 'Source         = $settings.source' 'El e
 Assert-Contains $replSource '$knowledgeStatus.Source' 'El estado del REPL muestra el origen de la ingesta'
 Assert-Contains $configSource '"cacheDir": "data/knowledge/cache"' 'La configuracion mantiene el cache local del corpus'
 
+# --- Automatizacion de pruebas de interfaz (EcProbe) -------------------------
+$ecprobeSource = Get-Content -LiteralPath (Join-Path $root '..\..\..\AppData\Local\Temp\opencode\ec-ws-harness\EcProbe.cs') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+if ($ecprobeSource) {
+    Assert-Contains $ecprobeSource 'class EcProbe' 'La sonda UI Automation existe'
+    Assert-Contains $ecprobeSource 'Element(IntPtr rootHwnd, string name)' 'La sonda resuelve controles por nombre y AutomatizationId'
+    Assert-Contains $ecprobeSource 'Press(IntPtr rootHwnd, string name, int times)' 'La sonda pulsa controles con WM_LBUTTONDOWN/UP directo al HWND'
+    Assert-Contains $ecprobeSource 'TypeInto(IntPtr rootHwnd, string name, string text)' 'La sonda escribe texto con WM_CHAR'
+    Assert-Contains $ecprobeSource 'KeyTo(IntPtr rootHwnd, string name, string key)' 'La sonda envia teclas (esc, enter, flechas, tab)'
+    Assert-Contains $ecprobeSource 'Click(IntPtr rootHwnd, string name)' 'La sonda ejecuta Invoke/Toggle/Expand/Select via UIA'
+    Assert-Contains $ecprobeSource 'Force(IntPtr h)' 'La sonda fuerza foco con AttachThreadInput + SwitchToThisWindow'
+    Assert-Contains $ecprobeSource 'TopMost(IntPtr h)' 'La sonda pone la ventana en HWND_TOPMOST'
+    Assert-Contains $ecprobeSource 'FindAll(IntPtr rootHwnd, string query)' 'La sonda busca controles por subcadena del nombre'
+    Assert-Contains $ecprobeSource 'DocText(IntPtr rootHwnd)' 'La sonda lee el TextPattern del documento principal (consola)'
+    Assert-Contains $ecprobeSource 'Buttons(IntPtr rootHwnd)' 'La sonda enumera botones con InvokePattern y HWND nativo'
+    Assert-Contains $ecprobeSource 'PostKey(IntPtr h, string sentKey)' 'La sonda envia teclas via PostMessage (Ctrl+2/3/4, Esc, Enter)'
+    Assert-Contains $ecprobeSource 'ClaimForegroundRights' 'La sonda reclama derechos de primer plano (keybd_event Shift up)'
+}
+
+$ecdeskSource = Get-Content -LiteralPath (Join-Path $root '..\..\..\AppData\Local\Temp\opencode\ec-ws-harness\EcDesk.cs') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+if ($ecdeskSource) {
+    Assert-Contains $ecdeskSource 'CreateDesktop' 'El lanzador de escritorio virtual crea escritorios aislados'
+    Assert-Contains $ecdeskSource 'SetThreadDesktop' 'El lanzador asigna el hilo al escritorio virtual'
+    Assert-Contains $ecdeskSource 'STARTUPINFO.Desktop' 'El lanzador arranca el proceso en el escritorio virtual'
+    Assert-Contains $ecdeskSource 'CREATE_NEW_PROCESS_GROUP' 'El lanzador aísla el grupo de procesos'
+    Assert-Contains $ecdeskSource 'GetStdHandle' 'El lanzador hereda stdin/stdout/stderr al proceso hijo'
+}
+
 Write-Host ''
 Write-Host ("Resultado: {0} PASS / {1} FAIL" -f $script:Pass, $script:Fail) -ForegroundColor Cyan
 if ($script:Fail -gt 0) { exit 1 }

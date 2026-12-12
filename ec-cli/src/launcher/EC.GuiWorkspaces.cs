@@ -31,9 +31,15 @@ namespace Estalingrado.EcCli
         /// <summary>true si la fila no vino de la lista original del worker.</summary>
         internal bool IsCustom = false;
 
+        /// <summary>
+        /// Lo que lee la automatizacion (Narrator, pruebas de UI) de cada fila.
+        /// Antes devolvia la ruta: los encabezados de grupo aparecian como filas
+        /// vacias para cualquier lector de pantalla. Ahora devuelve el nombre
+        /// que ya se pinta, asi la fila se anuncia tal como se ve.
+        /// </summary>
         public override string ToString()
         {
-            return Path;
+            return Name;
         }
 
         /// <summary>Segunda linea de la fila: subcarpetas, repo git y antiguedad.</summary>
