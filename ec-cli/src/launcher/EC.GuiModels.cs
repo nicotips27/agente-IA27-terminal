@@ -46,11 +46,13 @@ namespace Estalingrado.EcCli
         private readonly Label detailLabel;
         private readonly Label headerHint;
         private readonly CheckBox onlyAvailable;
+        private readonly Button useButton;
         private readonly Action configureAction;
         private readonly string activeModelId;
         private readonly Font commandFont = new Font("Segoe UI Semibold", 9.5F);
         private readonly Font descriptionFont = new Font("Segoe UI", 9F);
         private readonly Font metaFont = new Font("Segoe UI", 8F);
+        private readonly Font badgeFont = new Font("Segoe UI Semibold", 7F, FontStyle.Bold);
 
         internal ModelPickerForm(List<EcModelEntry> entries, string activeModelId, Action configureAction)
         {
@@ -61,8 +63,8 @@ namespace Estalingrado.EcCli
             Text = "EC CLI - Cambiar de modelo";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(720, 520);
-            MinimumSize = new Size(640, 460);
+            ClientSize = new Size(840, 580);
+            MinimumSize = new Size(720, 500);
             ShowInTaskbar = false;
             MinimizeBox = false;
             MaximizeBox = false;
@@ -85,7 +87,7 @@ namespace Estalingrado.EcCli
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));   // cabecera
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));   // buscador
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));   // lista
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 74F));   // detalle
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));   // detalle
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));   // botones
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));   // pie
             root.BackColor = EcTheme.Surface;
@@ -190,7 +192,7 @@ namespace Estalingrado.EcCli
             listBox.BorderStyle = BorderStyle.None;
             listBox.IntegralHeight = false;
             listBox.DrawMode = DrawMode.OwnerDrawFixed;
-            listBox.ItemHeight = 34;
+            listBox.ItemHeight = 48;
             listBox.Font = new Font("Segoe UI", 9F);
             listBox.AccessibleName = "Modelos disponibles";
             listBox.DrawItem += OnDrawEntry;
@@ -236,7 +238,7 @@ namespace Estalingrado.EcCli
             closeButton.AccessibleName = "Cerrar sin cambiar de modelo";
             closeButton.Click += delegate { CloseWithCancel(); };
 
-            Button useButton = EcControls.PrimaryButton("USAR MODELO");
+            useButton = EcControls.PrimaryButton("USAR MODELO");
             useButton.AccessibleName = "Usar el modelo seleccionado";
             useButton.Click += delegate { AcceptSelection(); };
 
@@ -349,6 +351,11 @@ namespace Estalingrado.EcCli
         {
             string filter = searchBox.Text.Trim().ToLowerInvariant();
             searchPlaceholder.Visible = searchBox.Text.Length == 0;
+            string preferredId = null;
+            if (listBox.SelectedIndex >= 0 && listBox.SelectedIndex < visibleEntries.Count)
+            {
+                preferredId = visibleEntries[listBox.SelectedIndex].Id;
+            }
 
             visibleEntries.Clear();
             listBox.Items.Clear();
@@ -363,7 +370,21 @@ namespace Estalingrado.EcCli
                 visibleEntries.Add(entry);
                 listBox.Items.Add(entry);
             }
-            if (listBox.Items.Count > 0) { listBox.SelectedIndex = 0; }
+
+            if (listBox.Items.Count > 0)
+            {
+                int selected = -1;
+                for (int i = 0; i < visibleEntries.Count; i++)
+                {
+                    if ((!String.IsNullOrEmpty(preferredId) && String.Equals(preferredId, visibleEntries[i].Id, StringComparison.OrdinalIgnoreCase)) ||
+                        (String.IsNullOrEmpty(preferredId) && IsActive(visibleEntries[i])))
+                    {
+                        selected = i;
+                        break;
+                    }
+                }
+                listBox.SelectedIndex = selected >= 0 ? selected : 0;
+            }
             UpdateDetail();
         }
 
@@ -371,33 +392,40 @@ namespace Estalingrado.EcCli
         {
             if (allEntries.Count == 0)
             {
-                detailLabel.Text = "No hay modelos disponibles. Pulsa CONFIGURAR MODELOS API para agregar un proveedor o un modelo remoto.";
+                useButton.Enabled = false;
+                detailLabel.Text = "No hay modelos disponibles.\r\nPulsa CONFIGURAR MODELOS API para agregar un proveedor o un modelo remoto.";
                 return;
             }
             if (listBox.SelectedIndex < 0 || listBox.SelectedIndex >= visibleEntries.Count)
             {
-                detailLabel.Text = "Ningun modelo coincide con el filtro.";
+                useButton.Enabled = false;
+                detailLabel.Text = "Ningun modelo coincide con el filtro.\r\nPrueba con otro nombre, id o proveedor.";
                 return;
             }
+
+            useButton.Enabled = true;
             EcModelEntry entry = visibleEntries[listBox.SelectedIndex];
             StringBuilder text = new StringBuilder();
-            text.Append(entry.Name).Append("   [").Append(entry.Kind == "api" ? "API" : "local").AppendLine("]");
+            text.Append(entry.Name).Append("   [").Append(entry.Kind == "api" ? "API" : "LOCAL").Append("]");
+            if (IsActive(entry)) { text.Append("   ACTIVO"); }
+            text.AppendLine();
             text.Append("Id: ").AppendLine(entry.Id);
-            text.Append("Proveedor: ").Append(entry.ProviderName);
             if (entry.Kind == "api")
             {
-                text.Append("   Clave: ");
-                text.AppendLine(entry.ApiKeyReady ? ("lista (" + entry.ApiKeyEnv + ")") : ("FALTA " + entry.ApiKeyEnv));
+                text.Append("Proveedor: ").Append(entry.ProviderName);
+                text.Append("   |   Contexto: ").AppendLine(entry.ContextLabel);
+                text.Append("Clave: ").Append(entry.ApiKeyReady ? ("lista (" + entry.ApiKeyEnv + ")") : ("FALTA " + entry.ApiKeyEnv));
+                text.Append("   |   Licencia: ").Append(entry.License);
             }
             else
             {
-                text.Append("   Tamano: ").AppendLine(entry.SizeLabel);
-                if (!String.IsNullOrEmpty(entry.Quantization)) { text.Append("Cuantizacion: ").AppendLine(entry.Quantization); }
-                if (!String.IsNullOrEmpty(entry.Parameters)) { text.Append("Parametros: ").AppendLine(entry.Parameters); }
-                if (!String.IsNullOrEmpty(entry.Path)) { text.Append("Archivo: ").AppendLine(entry.Path); }
+                text.Append("Tamano: ").Append(entry.SizeLabel);
+                if (!String.IsNullOrEmpty(entry.Quantization)) { text.Append("   |   ").Append(entry.Quantization); }
+                if (!String.IsNullOrEmpty(entry.Parameters)) { text.Append("   |   ").Append(entry.Parameters); }
+                text.Append("   |   Contexto: ").AppendLine(entry.ContextLabel);
+                text.Append("Licencia: ").Append(entry.License);
+                if (!String.IsNullOrEmpty(entry.Path)) { text.Append("   |   Archivo: ").Append(entry.Path); }
             }
-            text.Append("Contexto: ").Append(entry.ContextLabel).Append("   Licencia: ").AppendLine(entry.License);
-            if (IsActive(entry)) { text.AppendLine("Este es el modelo activo ahora."); }
             detailLabel.Text = text.ToString();
         }
 
@@ -441,32 +469,50 @@ namespace Estalingrado.EcCli
                 e.Graphics.DrawLine(pen, e.Bounds.Left + 14, e.Bounds.Bottom - 1, e.Bounds.Right - 8, e.Bounds.Bottom - 1);
             }
 
-            // Insignia de tipo: local en cian, API en verde.
+            // Dos lineas por entrada: nombre/proveedor e id, sin columnas fijas que se solapen.
             Color badgeColor = isApi ? EcTheme.Success : EcTheme.Cyan;
-            Rectangle badge = new Rectangle(e.Bounds.Left + 14, e.Bounds.Top + 9, 38, 16);
+            Rectangle badge = new Rectangle(e.Bounds.Left + 14, e.Bounds.Top + 15, 38, 18);
             using (SolidBrush badgeBrush = new SolidBrush(badgeColor))
             {
                 e.Graphics.FillRectangle(badgeBrush, badge);
             }
-            TextRenderer.DrawText(e.Graphics, isApi ? "API" : "LOC", new Font("Segoe UI Semibold", 7F, FontStyle.Bold),
+            TextRenderer.DrawText(e.Graphics, isApi ? "API" : "LOC", badgeFont,
                 badge, EcTheme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
+            int rightWidth = Math.Max(132, Math.Min(170, e.Bounds.Width / 5));
+            int contentRight = e.Bounds.Right - rightWidth - 14;
+            int nameLeft = e.Bounds.Left + 62;
+            int nameWidth = Math.Max(150, (int)((contentRight - nameLeft - 12) * 0.43));
+            int idLeft = nameLeft + nameWidth + 12;
+            int idWidth = Math.Max(80, contentRight - idLeft);
             string displayName = IsActive(entry) ? "* " + entry.Name : entry.Name;
-            Rectangle nameBounds = new Rectangle(e.Bounds.Left + 60, e.Bounds.Top + 4, 300, e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, displayName, commandFont, nameBounds,
-                EcTheme.Text,
+
+            Rectangle nameBounds = new Rectangle(nameLeft, e.Bounds.Top + 3, nameWidth, 21);
+            TextRenderer.DrawText(e.Graphics, displayName, commandFont, nameBounds, EcTheme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            Rectangle providerBounds = new Rectangle(nameLeft, e.Bounds.Top + 25, nameWidth, 18);
+            TextRenderer.DrawText(e.Graphics, entry.ProviderName, metaFont, providerBounds, EcTheme.Muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
 
-            Rectangle idBounds = new Rectangle(e.Bounds.Left + 364, e.Bounds.Top + 4, 200, e.Bounds.Height);
+            Rectangle idTitleBounds = new Rectangle(idLeft, e.Bounds.Top + 3, idWidth, 21);
+            TextRenderer.DrawText(e.Graphics, entry.Kind == "api" ? "Modelo remoto" : "Modelo local", descriptionFont,
+                idTitleBounds, EcTheme.Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            Rectangle idBounds = new Rectangle(idLeft, e.Bounds.Top + 25, idWidth, 18);
             TextRenderer.DrawText(e.Graphics, entry.Id, metaFont, idBounds, EcTheme.Muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
 
-            string right = isApi
-                ? (entry.ApiKeyReady ? entry.ContextLabel + " | clave OK" : "falta " + entry.ApiKeyEnv)
-                : entry.SizeLabel;
-            Color rightColor = isApi && !entry.ApiKeyReady ? EcTheme.Warning : EcTheme.MutedDim;
-            Rectangle rightBounds = new Rectangle(e.Bounds.Right - 150, e.Bounds.Top + 4, 136, e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, right, metaFont, rightBounds, rightColor,
+            string rightTop = isApi ? entry.ContextLabel : entry.SizeLabel;
+            string rightBottom = IsActive(entry) ? "ACTIVO" : (isApi
+                ? (entry.ApiKeyReady ? "clave lista" : "falta " + entry.ApiKeyEnv)
+                : entry.Quantization);
+            Color rightColor = isApi && !entry.ApiKeyReady ? EcTheme.Warning :
+                (IsActive(entry) ? EcTheme.CyanBright : EcTheme.MutedDim);
+            Rectangle rightTopBounds = new Rectangle(contentRight + 8, e.Bounds.Top + 3, rightWidth, 21);
+            TextRenderer.DrawText(e.Graphics, rightTop, metaFont, rightTopBounds, EcTheme.Text,
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            Rectangle rightBottomBounds = new Rectangle(contentRight + 8, e.Bounds.Top + 25, rightWidth, 18);
+            TextRenderer.DrawText(e.Graphics, rightBottom, metaFont, rightBottomBounds, rightColor,
                 TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
 
@@ -500,6 +546,7 @@ namespace Estalingrado.EcCli
                 commandFont.Dispose();
                 descriptionFont.Dispose();
                 metaFont.Dispose();
+                badgeFont.Dispose();
             }
             base.Dispose(disposing);
         }

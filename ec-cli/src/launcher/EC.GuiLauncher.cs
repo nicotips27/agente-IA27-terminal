@@ -128,7 +128,18 @@ namespace Estalingrado.EcCli
         private readonly object pipeWriteLock = new object();
 
         private FlowLayoutPanel navBar;
+        private TableLayoutPanel contentLayout;
+        private TableLayoutPanel sidebarLayout;
+        private TableLayoutPanel mainLayout;
+        private Panel modelRow;
+        private Label modelHint;
+        private Label brandTitle;
+        private Label brandSubtitle;
+        private EcBrandMark brandMark;
+        private Button sidebarToggle;
+        private bool sidebarCollapsed;
         private readonly List<Control> navButtons = new List<Control>();
+        private readonly List<Label> navSections = new List<Label>();
         private readonly List<Control> quickActionButtons = new List<Control>();
         private readonly ToolTip uiToolTip = new ToolTip();
         private bool completionNotificationPending;
@@ -137,6 +148,9 @@ namespace Estalingrado.EcCli
         private ToolStripStatusLabel modelLabel;
         private ToolStripStatusLabel workspaceLabel;
         private ToolStripStatusLabel networkLabel;
+        private ToolStripStatusLabel privateBadge;
+        private string activeNetwork = "-";
+        private string activeWeb = "-";
         private RichTextBox consoleBox;
         private TextBox inputBox;
         private Button modelChip;
@@ -267,12 +281,14 @@ namespace Estalingrado.EcCli
             Text = "EC CLI - Estalingrado Corp";
             StartPosition = FormStartPosition.Manual;
             Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
-            int targetWidth = Math.Min(1440, Math.Max(900, workArea.Width - 48));
-            int targetHeight = Math.Min(860, Math.Max(600, workArea.Height - 48));
+            int minimumWidth = Math.Min(960, workArea.Width);
+            int minimumHeight = Math.Min(620, workArea.Height);
+            int targetWidth = Math.Min(1440, Math.Max(minimumWidth, workArea.Width - 48));
+            int targetHeight = Math.Min(860, Math.Max(minimumHeight, workArea.Height - 48));
             ClientSize = new Size(targetWidth, targetHeight);
             Location = new Point(workArea.Left + Math.Max(0, (workArea.Width - Width) / 2),
                 workArea.Top + Math.Max(0, (workArea.Height - Height) / 2));
-            MinimumSize = new Size(960, 620);
+            MinimumSize = new Size(minimumWidth, minimumHeight);
             FormBorderStyle = FormBorderStyle.None;
             BackColor = EcTheme.Background;
             ForeColor = EcTheme.Text;
@@ -312,7 +328,7 @@ namespace Estalingrado.EcCli
             titleLayout.Margin = new Padding(0);
             titleLayout.ColumnCount = 3;
             titleLayout.RowCount = 1;
-            titleLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 102F));
+            titleLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112F));
             titleLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             titleLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220F));
             titleLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
@@ -361,17 +377,17 @@ namespace Estalingrado.EcCli
             AttachTitleBarInteraction(windowTitle);
             AttachTitleBarInteraction(titleRight);
 
-            TableLayoutPanel content = new TableLayoutPanel();
-            content.Dock = DockStyle.Fill;
-            content.Margin = new Padding(0);
-            content.Padding = new Padding(0);
-            content.ColumnCount = 2;
-            content.RowCount = 1;
-            content.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 218F));
-            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            content.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            content.BackColor = EcTheme.Background;
-            root.Controls.Add(content, 0, 1);
+            contentLayout = new TableLayoutPanel();
+            contentLayout.Dock = DockStyle.Fill;
+            contentLayout.Margin = new Padding(0);
+            contentLayout.Padding = new Padding(0);
+            contentLayout.ColumnCount = 2;
+            contentLayout.RowCount = 1;
+            contentLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 218F));
+            contentLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            contentLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            contentLayout.BackColor = EcTheme.Background;
+            root.Controls.Add(contentLayout, 0, 1);
 
             Panel sidebarHost = new Panel();
             sidebarHost.Dock = DockStyle.Fill;
@@ -384,30 +400,30 @@ namespace Estalingrado.EcCli
                     e.Graphics.DrawLine(pen, sidebarHost.Width - 1, 0, sidebarHost.Width - 1, sidebarHost.Height);
                 }
             };
-            content.Controls.Add(sidebarHost, 0, 0);
+            contentLayout.Controls.Add(sidebarHost, 0, 0);
 
-            TableLayoutPanel sidebar = new TableLayoutPanel();
-            sidebar.Dock = DockStyle.Fill;
-            sidebar.Margin = new Padding(0);
-            sidebar.ColumnCount = 1;
-            sidebar.RowCount = 3;
-            sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 82F));
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 72F));
-            sidebar.BackColor = EcTheme.Sidebar;
-            sidebarHost.Controls.Add(sidebar);
+            sidebarLayout = new TableLayoutPanel();
+            sidebarLayout.Dock = DockStyle.Fill;
+            sidebarLayout.Margin = new Padding(0);
+            sidebarLayout.ColumnCount = 1;
+            sidebarLayout.RowCount = 3;
+            sidebarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 82F));
+            sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 72F));
+            sidebarLayout.BackColor = EcTheme.Sidebar;
+            sidebarHost.Controls.Add(sidebarLayout);
 
             Panel brandPanel = new Panel();
             brandPanel.Dock = DockStyle.Fill;
             brandPanel.BackColor = EcTheme.Sidebar;
-            sidebar.Controls.Add(brandPanel, 0, 0);
+            sidebarLayout.Controls.Add(brandPanel, 0, 0);
 
-            EcBrandMark brandMark = new EcBrandMark(LoadBrandImage());
+            brandMark = new EcBrandMark(LoadBrandImage());
             brandMark.Location = new Point(16, 20);
             brandPanel.Controls.Add(brandMark);
 
-            Label brandTitle = new Label();
+            brandTitle = new Label();
             brandTitle.AutoSize = true;
             brandTitle.Location = new Point(66, 18);
             brandTitle.Text = "EC CLI";
@@ -416,7 +432,7 @@ namespace Estalingrado.EcCli
             brandTitle.BackColor = EcTheme.Sidebar;
             brandPanel.Controls.Add(brandTitle);
 
-            Label brandSubtitle = new Label();
+            brandSubtitle = new Label();
             brandSubtitle.AutoSize = true;
             brandSubtitle.Location = new Point(67, 44);
             brandSubtitle.Text = "Estalingrado Corp";
@@ -425,6 +441,17 @@ namespace Estalingrado.EcCli
             brandSubtitle.BackColor = EcTheme.Sidebar;
             brandPanel.Controls.Add(brandSubtitle);
 
+            sidebarToggle = EcControls.SecondaryButton("<<");
+            sidebarToggle.SetBounds(176, 16, 30, 30);
+            sidebarToggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            sidebarToggle.Font = new Font("Segoe UI Semibold", 8F);
+            sidebarToggle.AccessibleName = "Contraer barra lateral";
+            sidebarToggle.Margin = new Padding(0);
+            sidebarToggle.Click += delegate { ToggleSidebar(); };
+            uiToolTip.SetToolTip(sidebarToggle, "Contraer la barra lateral (Ctrl+B)");
+            brandPanel.Controls.Add(sidebarToggle);
+            sidebarToggle.BringToFront();
+
             navBar = new FlowLayoutPanel();
             navBar.Dock = DockStyle.Fill;
             navBar.FlowDirection = FlowDirection.TopDown;
@@ -432,8 +459,8 @@ namespace Estalingrado.EcCli
             navBar.AutoScroll = true;
             navBar.Margin = new Padding(0);
             navBar.BackColor = EcTheme.Sidebar;
-            navBar.Padding = new Padding(10, 2, 10, 4);
-            sidebar.Controls.Add(navBar, 0, 1);
+            navBar.Padding = new Padding(4, 2, 4, 4);
+            sidebarLayout.Controls.Add(navBar, 0, 1);
 
             AddSidebarSection("GENERAL");
             AddToolbarButton("Conversacion", delegate { inputBox.Focus(); }, "Ctrl+1", EcGlyphKind.Chat,
@@ -494,7 +521,7 @@ namespace Estalingrado.EcCli
             localCard.Margin = new Padding(12, 6, 12, 12);
             localCard.BackColor = EcTheme.Surface;
             localCard.CornerRadius = 10;
-            sidebar.Controls.Add(localCard, 0, 2);
+            sidebarLayout.Controls.Add(localCard, 0, 2);
 
             Label localTitle = new Label();
             localTitle.AutoSize = true;
@@ -514,7 +541,7 @@ namespace Estalingrado.EcCli
             localSubtitle.Font = new Font("Segoe UI", 8F);
             localCard.Controls.Add(localSubtitle);
 
-            TableLayoutPanel mainLayout = new TableLayoutPanel();
+            mainLayout = new TableLayoutPanel();
             mainLayout.Dock = DockStyle.Fill;
             mainLayout.Margin = new Padding(0);
             mainLayout.Padding = new Padding(0);
@@ -528,7 +555,7 @@ namespace Estalingrado.EcCli
             int composerHeight = Math.Max(230, Math.Min(280, targetHeight / 3));
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, composerHeight));
             mainLayout.BackColor = EcTheme.Background;
-            content.Controls.Add(mainLayout, 1, 0);
+            contentLayout.Controls.Add(mainLayout, 1, 0);
 
             Panel mainHeader = new Panel();
             mainHeader.Dock = DockStyle.Fill;
@@ -686,7 +713,7 @@ namespace Estalingrado.EcCli
             ToolStripStatusLabel filler = new ToolStripStatusLabel("");
             filler.Spring = true;
             statusBar.Items.Add(filler);
-            ToolStripStatusLabel privateBadge = new ToolStripStatusLabel("PRIVADO");
+            privateBadge = new ToolStripStatusLabel("PRIVADO");
             privateBadge.ForeColor = EcTheme.Success;
             privateBadge.Font = new Font("Segoe UI Semibold", 8F);
             statusBar.Items.Add(privateBadge);
@@ -717,7 +744,7 @@ namespace Estalingrado.EcCli
             composerCard.Controls.Add(composerLayout);
 
             // Fila de cambio rapido de modelo: local o API sin salir del composer.
-            Panel modelRow = new Panel();
+            modelRow = new Panel();
             modelRow.Dock = DockStyle.Fill;
             modelRow.BackColor = EcTheme.Surface;
             composerLayout.Controls.Add(modelRow, 0, 0);
@@ -732,7 +759,7 @@ namespace Estalingrado.EcCli
             modelChip.Click += delegate { ShowModelPicker(); };
             modelRow.Controls.Add(modelChip);
 
-            Label modelHint = new Label();
+            modelHint = new Label();
             modelHint.AutoSize = true;
             modelHint.Location = new Point(326, 9);
             modelHint.Text = "Modo local o API  |  Ctrl+K";
@@ -845,6 +872,84 @@ namespace Estalingrado.EcCli
             thinkingReason = "INICIANDO";
             SetBusy(true);
             UpdateInputCounter(inputBox, EventArgs.Empty);
+            ApplyResponsiveLayout();
+            Resize += delegate { ApplyResponsiveLayout(); };
+        }
+
+        private void ApplyResponsiveLayout()
+        {
+            if (mainLayout == null || contentLayout == null) { return; }
+
+            int composerHeight = Math.Max(230, Math.Min(280, ClientSize.Height / 3));
+            if (mainLayout.RowStyles.Count > 3)
+            {
+                mainLayout.RowStyles[3].Height = composerHeight;
+            }
+
+            if (sidebarLayout != null && sidebarLayout.RowStyles.Count > 2)
+            {
+                // En ventanas bajas el espacio se reserva para la navegacion y el chat.
+                sidebarLayout.RowStyles[2].Height = sidebarCollapsed || ClientSize.Height < 700 ? 0F : 72F;
+            }
+
+            if (modelRow != null && modelChip != null && modelHint != null)
+            {
+                bool showHint = modelRow.ClientSize.Width >= 500;
+                modelHint.Visible = showHint;
+                if (showHint)
+                {
+                    modelHint.Left = Math.Max(0, modelRow.ClientSize.Width - modelHint.Width);
+                    modelHint.Top = 9;
+                }
+                int reserved = showHint ? modelHint.Width + 16 : 0;
+                modelChip.Width = Math.Max(150, modelRow.ClientSize.Width - reserved - 4);
+            }
+
+            UpdateStatusBarLayout();
+        }
+
+        private void UpdateStatusBarLayout()
+        {
+            if (modelLabel == null || workspaceLabel == null || networkLabel == null) { return; }
+            int sidebarWidth = sidebarCollapsed ? 64 : 218;
+            int availableWidth = Math.Max(0, ClientSize.Width - sidebarWidth);
+            bool compact = availableWidth < 940;
+            bool narrow = availableWidth < 700;
+
+            modelLabel.Text = "MODELO  " + ShortenTail(activeModel, narrow ? 15 : (compact ? 23 : 34));
+            workspaceLabel.Text = "WORKSPACE  " + Shorten(LeafName(activeWorkspace), narrow ? 10 : 20);
+            workspaceLabel.ToolTipText = activeWorkspace;
+            workspaceLabel.Visible = availableWidth >= 590;
+            networkLabel.Text = compact
+                ? "RED  " + Shorten(activeWeb, 3)
+                : "RED  " + Shorten(activeWeb, 3) + "  |  NET " + Shorten(activeNetwork, 8);
+            networkLabel.ToolTipText = "Red web: " + activeWeb + " | Internet: " + activeNetwork;
+            if (privateBadge != null) { privateBadge.Visible = availableWidth >= 790; }
+        }
+
+        private void ToggleSidebar()
+        {
+            if (contentLayout == null || sidebarLayout == null) { return; }
+            sidebarCollapsed = !sidebarCollapsed;
+            contentLayout.ColumnStyles[0].Width = sidebarCollapsed ? 64F : 218F;
+            sidebarToggle.Text = sidebarCollapsed ? ">>" : "<<";
+            sidebarToggle.AccessibleName = sidebarCollapsed ? "Expandir barra lateral" : "Contraer barra lateral";
+            sidebarToggle.Left = sidebarCollapsed ? 20 : 176;
+            uiToolTip.SetToolTip(sidebarToggle, (sidebarCollapsed ? "Expandir" : "Contraer") + " la barra lateral (Ctrl+B)");
+
+            brandTitle.Visible = !sidebarCollapsed;
+            brandSubtitle.Visible = !sidebarCollapsed;
+            brandMark.Left = sidebarCollapsed ? 12 : 16;
+            navBar.Padding = sidebarCollapsed ? new Padding(10, 2, 10, 4) : new Padding(4, 2, 4, 4);
+            foreach (Label section in navSections) { section.Visible = !sidebarCollapsed; }
+            foreach (Control control in navButtons)
+            {
+                EcSidebarButton button = control as EcSidebarButton;
+                if (button == null) { continue; }
+                button.Compact = sidebarCollapsed;
+                button.Size = sidebarCollapsed ? new Size(44, 38) : new Size(184, 34);
+            }
+            ApplyResponsiveLayout();
         }
 
         private void UpdateInputCounter(object sender, EventArgs e)
@@ -853,6 +958,7 @@ namespace Estalingrado.EcCli
             int length = inputBox == null ? 0 : inputBox.Text.Length;
             inputCounter.Text = length + " / " + (inputBox == null ? 0 : inputBox.MaxLength) + " caracteres";
             inputPlaceholder.Visible = length == 0;
+            UpdateActionState();
         }
 
         private void AddQuickAction(FlowLayoutPanel host, string caption, string prompt)
@@ -878,7 +984,7 @@ namespace Estalingrado.EcCli
         {
             Label section = new Label();
             section.AutoSize = false;
-            section.Size = new Size(184, 25);
+            section.Size = new Size(176, 25);
             section.Margin = new Padding(10, 10, 4, 1);
             section.Text = text;
             section.TextAlign = ContentAlignment.BottomLeft;
@@ -886,6 +992,7 @@ namespace Estalingrado.EcCli
             section.ForeColor = EcTheme.MutedDim;
             section.BackColor = EcTheme.Sidebar;
             navBar.Controls.Add(section);
+            navSections.Add(section);
         }
 
         private void AttachTitleBarInteraction(Control control)
@@ -896,7 +1003,16 @@ namespace Estalingrado.EcCli
 
         private void ToggleMaximize()
         {
-            WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            if (WindowState != FormWindowState.Maximized)
+            {
+                try { MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; }
+                catch { }
+                WindowState = FormWindowState.Maximized;
+            }
+            else
+            {
+                WindowState = FormWindowState.Normal;
+            }
         }
 
         private void OnTitleBarMouseDown(object sender, MouseEventArgs e)
@@ -937,6 +1053,7 @@ namespace Estalingrado.EcCli
         private EcSidebarButton AddNavButton(string text, EventHandler action, string hint, EcGlyphKind glyph, string tooltip)
         {
             EcSidebarButton button = new EcSidebarButton(text);
+            button.Size = new Size(184, 34);
             button.Selected = text == "Conversacion";
             button.Glyph = glyph;
             button.Hint = hint;
@@ -1124,8 +1241,8 @@ namespace Estalingrado.EcCli
                     activeAgent = String.IsNullOrEmpty(evt.agent) ? "-" : evt.agent;
                     agentLabel.Text = "AGENTE  " + Shorten(activeAgent, 14);
                     agentLabel.ToolTipText = "Agente activo: " + activeAgent;
-                    modelLabel.Text = "MODELO  " + ShortenTail(evt.model, 34);
-                    modelLabel.ToolTipText = evt.model;
+                    activeModel = evt.model;
+                    modelLabel.ToolTipText = String.IsNullOrEmpty(evt.model) ? "Modelo activo" : evt.model;
                     if (!String.IsNullOrEmpty(lastModel) &&
                         !String.Equals(lastModel, evt.model, StringComparison.OrdinalIgnoreCase))
                     {
@@ -1139,15 +1256,13 @@ namespace Estalingrado.EcCli
                     }
                     lastModel = evt.model;
                     activeWorkspace = String.IsNullOrEmpty(evt.workspace) ? "-" : evt.workspace;
-                    workspaceLabel.Text = "WORKSPACE  " + LeafName(activeWorkspace);
-                    workspaceLabel.ToolTipText = activeWorkspace;
-                    networkLabel.Text = "RED  " + Shorten(evt.web, 3) + "  |  NET " + Shorten(evt.network, 8);
-                    networkLabel.ToolTipText = "Red web: " + evt.web + " | Internet: " + evt.network;
+                    activeWeb = String.IsNullOrEmpty(evt.web) ? "-" : evt.web;
+                    activeNetwork = String.IsNullOrEmpty(evt.network) ? "-" : evt.network;
                     networkLabel.ForeColor = String.Equals(evt.web, "ON", StringComparison.OrdinalIgnoreCase)
                         ? EcTheme.Success : EcTheme.Muted;
+                    UpdateStatusBarLayout();
                     if (evt.providerPid > 0) { providerPid = evt.providerPid; }
                     // El chip del composer muestra el modelo activo y si es local o API.
-                    activeModel = evt.model;
                     if (!String.IsNullOrEmpty(evt.providerKind)) { providerKind = evt.providerKind; }
                     if (!String.IsNullOrEmpty(evt.model) && evt.model.IndexOf('/') >= 0 && String.IsNullOrEmpty(evt.providerKind))
                     {
@@ -1305,29 +1420,31 @@ namespace Estalingrado.EcCli
             SendBridge(data);
         }
 
-        internal void QueueCommand(string command)
+        internal bool QueueCommand(string command)
         {
-            if (busy || pipeWriter == null) { return; }
-            busy = true;
-            completionNotificationPending = IsModelTurn(command);
-            thinkingReason = "PENSANDO";
-            SetBusy(true);
-            AppendConsole("EC\\" + activeAgent + "> " + command + "\r\n");
+            if (busy || pipeWriter == null || String.IsNullOrWhiteSpace(command)) { return false; }
             Dictionary<string, object> data = new Dictionary<string, object>();
             data["v"] = 1;
             data["nonce"] = pipeNonce;
             data["type"] = "command";
             data["id"] = Guid.NewGuid().ToString("N");
             data["text"] = command;
-            SendBridge(data);
+            if (!SendBridge(data)) { return false; }
+
+            busy = true;
+            completionNotificationPending = IsModelTurn(command);
+            thinkingReason = "PENSANDO";
+            SetBusy(true);
+            AppendConsole("EC\\" + activeAgent + "> " + command + "\r\n");
+            return true;
         }
 
         private void SendInput()
         {
             string command = inputBox.Text.Trim();
             if (command.Length == 0) { return; }
-            inputBox.Clear();
-            QueueCommand(command);
+            // Conserva el borrador si el worker no esta listo o falla el envio.
+            if (QueueCommand(command)) { inputBox.Clear(); }
         }
 
         private void CancelGeneration()
@@ -1394,6 +1511,7 @@ namespace Estalingrado.EcCli
                 case Keys.D2: InvokeEcNavigationShortcut("Workspace"); break;
                 case Keys.D3: InvokeEcNavigationShortcut("Modelos"); break;
                 case Keys.D4: InvokeEcNavigationShortcut("Agente"); break;
+                case Keys.B: ToggleSidebar(); break;
                 case Keys.L:
                     if (!busy) { QueueCommand("/clear"); }
                     break;
@@ -1439,6 +1557,11 @@ namespace Estalingrado.EcCli
 
         private void ShowCommandPalette()
         {
+            if (busy)
+            {
+                AppendConsole("[INFO] Espera a que termine la generacion para ejecutar otro comando.\r\n");
+                return;
+            }
             try
             {
                 using (CommandPaletteForm palette = new CommandPaletteForm(GetEcCommandCatalog()))
@@ -1534,6 +1657,11 @@ namespace Estalingrado.EcCli
         /// </summary>
         private void ShowModelPicker()
         {
+            if (busy)
+            {
+                AppendConsole("[INFO] Espera a que termine la generacion para cambiar de modelo.\r\n");
+                return;
+            }
             try
             {
                 List<EcModelEntry> models = ModelPickerForm.ReadAvailableModels();
@@ -1639,20 +1767,22 @@ namespace Estalingrado.EcCli
             return entries;
         }
 
-        private void SendBridge(Dictionary<string, object> data)
+        private bool SendBridge(Dictionary<string, object> data)
         {
             try
             {
                 lock (pipeWriteLock)
                 {
-                    if (pipeWriter == null) { return; }
+                    if (pipeWriter == null) { return false; }
                     pipeWriter.WriteLine(serializer.Serialize(data));
                     pipeWriter.Flush();
+                    return true;
                 }
             }
             catch (Exception ex)
             {
                 AppendConsole("[ERROR] No se pudo enviar a EC CLI: " + ex.Message + "\r\n");
+                return false;
             }
         }
 
@@ -1667,21 +1797,24 @@ namespace Estalingrado.EcCli
                 control.Enabled = !value;
             }
             inputBox.Enabled = !value;
-            sendButton.Enabled = true;
-            if (value)
-            {
-                sendButton.Text = "DETENER";
-                sendButton.BackColor = EcTheme.Danger;
-                sendButton.ForeColor = EcTheme.OnAccent;
-                StartThinking(thinkingReason);
-            }
-            else
-            {
-                sendButton.Text = "ENVIAR";
-                sendButton.BackColor = EcTheme.Cyan;
-                sendButton.ForeColor = EcTheme.OnAccent;
-                StopThinking();
-            }
+            if (modelChip != null) { modelChip.Enabled = !value; }
+            if (value) { StartThinking(thinkingReason); }
+            else { StopThinking(); }
+            UpdateActionState();
+        }
+
+        private void UpdateActionState()
+        {
+            if (sendButton == null) { return; }
+            bool hasText = inputBox != null && !String.IsNullOrWhiteSpace(inputBox.Text);
+            bool connected = pipeWriter != null;
+            sendButton.Enabled = connected && (busy || hasText);
+            sendButton.Text = busy ? "DETENER" : "ENVIAR";
+            sendButton.BackColor = busy ? EcTheme.Danger : EcTheme.Cyan;
+            sendButton.ForeColor = EcTheme.OnAccent;
+            uiToolTip.SetToolTip(sendButton, busy
+                ? "Detener la generacion actual (Esc)"
+                : (connected ? "Enviar mensaje (Enter)" : "Esperando la conexion con EC CLI"));
         }
 
         private void StartThinking(string reason)

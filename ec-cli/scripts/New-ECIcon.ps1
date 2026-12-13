@@ -165,42 +165,64 @@ function New-ECIconMaster {
         $haloPath.Dispose()
     }
 
-    # 5. Prompt ">_" dibujado a mano (sin fuentes: nitido en cualquier tamano).
+    # 5. Brillo diagonal interno (profundidad iOS): banda suave sin tocar el anillo.
+    $glossClip = New-Object System.Drawing.Region($innerPath)
+    $graphics.SetClip($glossClip, [System.Drawing.Drawing2D.CombineMode]::Intersect)
+    $glossRect = New-Object System.Drawing.RectangleF(0, 0, $width, [float]($height * 0.44))
+    $glossBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+        $glossRect, [System.Drawing.Color]::FromArgb(20, 255, 255, 255),
+        [System.Drawing.Color]::FromArgb(0, 255, 255, 255),
+        [System.Drawing.Drawing2D.LinearGradientMode]::Vertical)
+    $graphics.FillRectangle($glossBrush, $glossRect)
+    $glossBrush.Dispose()
+    $graphics.ResetClip()
+    $glossClip.Dispose()
+
+    # 6. Prompt ">_" dibujado a mano (sin fuentes: nitido en cualquier tamano).
     if ($Compact) {
         # Un solo chevron grueso y centrado: es lo unico que se lee en 16-32 px.
-        $chevronTop = New-Object System.Drawing.PointF([float](0.345 * $Size), [float](0.310 * $Size))
-        $chevronMid = New-Object System.Drawing.PointF([float](0.605 * $Size), [float](0.500 * $Size))
-        $chevronBottom = New-Object System.Drawing.PointF([float](0.345 * $Size), [float](0.690 * $Size))
-        $chevronThickness = [float](0.130 * $Size)
-        $glowThickness = [float]($chevronThickness * 3.0)
-        New-ECStrokedLine -Graphics $graphics -From $chevronTop -To $chevronMid -Thickness $glowThickness -Color $palette.Accent -Alpha 34
-        New-ECStrokedLine -Graphics $graphics -From $chevronMid -To $chevronBottom -Thickness $glowThickness -Color $palette.Accent -Alpha 34
+        $chevronTop = New-Object System.Drawing.PointF([float](0.340 * $Size), [float](0.300 * $Size))
+        $chevronMid = New-Object System.Drawing.PointF([float](0.615 * $Size), [float](0.500 * $Size))
+        $chevronBottom = New-Object System.Drawing.PointF([float](0.340 * $Size), [float](0.700 * $Size))
+        $chevronThickness = [float](0.128 * $Size)
+        # Resplandor corto y simetrico: sin mancha alrededor del nucleo.
+        $glowThickness = [float]($chevronThickness * 1.9)
+        New-ECStrokedLine -Graphics $graphics -From $chevronTop -To $chevronMid -Thickness $glowThickness -Color $palette.Accent -Alpha 22
+        New-ECStrokedLine -Graphics $graphics -From $chevronMid -To $chevronBottom -Thickness $glowThickness -Color $palette.Accent -Alpha 22
         New-ECStrokedLine -Graphics $graphics -From $chevronTop -To $chevronMid -Thickness $chevronThickness -Color $palette.Accent -Alpha 255
         New-ECStrokedLine -Graphics $graphics -From $chevronMid -To $chevronBottom -Thickness $chevronThickness -Color $palette.Accent -Alpha 255
     }
     else {
-        $chevronTop = New-Object System.Drawing.PointF([float](0.325 * $Size), [float](0.305 * $Size))
-        $chevronMid = New-Object System.Drawing.PointF([float](0.515 * $Size), [float](0.500 * $Size))
-        $chevronBottom = New-Object System.Drawing.PointF([float](0.325 * $Size), [float](0.695 * $Size))
-        $chevronThickness = [float](0.078 * $Size)
-        $cursorFrom = New-Object System.Drawing.PointF([float](0.582 * $Size), [float](0.628 * $Size))
-        $cursorTo = New-Object System.Drawing.PointF([float](0.695 * $Size), [float](0.628 * $Size))
-        $cursorThickness = [float](0.052 * $Size)
+        $chevronTop = New-Object System.Drawing.PointF([float](0.330 * $Size), [float](0.300 * $Size))
+        $chevronMid = New-Object System.Drawing.PointF([float](0.525 * $Size), [float](0.500 * $Size))
+        $chevronBottom = New-Object System.Drawing.PointF([float](0.330 * $Size), [float](0.700 * $Size))
+        $chevronThickness = [float](0.082 * $Size)
 
-        # Estela suave detras del chevron.
-        foreach ($glow in @(@{ Scale = 6.0; Alpha = 14 }, @{ Scale = 2.6; Alpha = 34 })) {
-            $thick = [float]($chevronThickness * $glow.Scale)
-            $alpha = [int]$glow.Alpha
-            New-ECStrokedLine -Graphics $graphics -From $chevronTop -To $chevronMid -Thickness $thick -Color $palette.Accent -Alpha $alpha
-            New-ECStrokedLine -Graphics $graphics -From $chevronMid -To $chevronBottom -Thickness $thick -Color $palette.Accent -Alpha $alpha
-        }
+        # Estela muy corta: realza el nucleo sin emborronar el borde.
+        $glowThickness = [float]($chevronThickness * 1.85)
+        New-ECStrokedLine -Graphics $graphics -From $chevronTop -To $chevronMid -Thickness $glowThickness -Color $palette.Accent -Alpha 20
+        New-ECStrokedLine -Graphics $graphics -From $chevronMid -To $chevronBottom -Thickness $glowThickness -Color $palette.Accent -Alpha 20
         New-ECStrokedLine -Graphics $graphics -From $chevronTop -To $chevronMid -Thickness $chevronThickness -Color $palette.Accent -Alpha 255
         New-ECStrokedLine -Graphics $graphics -From $chevronMid -To $chevronBottom -Thickness $chevronThickness -Color $palette.Accent -Alpha 255
 
-        # Cursor de consola.
-        $cursorGlow = [float]($cursorThickness * 3.0)
-        New-ECStrokedLine -Graphics $graphics -From $cursorFrom -To $cursorTo -Thickness $cursorGlow -Color $palette.Cursor -Alpha 24
-        New-ECStrokedLine -Graphics $graphics -From $cursorFrom -To $cursorTo -Thickness $cursorThickness -Color $palette.Cursor -Alpha 255
+        # Cursor tipo pastilla (rounded): se lee como bloque de consola, no como punto.
+        $pillWidth = [float](0.140 * $Size)
+        $pillHeight = [float](0.088 * $Size)
+        $pillX = [float](0.558 * $Size)
+        $pillGlowHeight = [float]($pillHeight * 1.55)
+        $centerY = [float]($Size * 0.5)
+        $pillY = [float]($centerY - ($pillHeight * 0.5))
+        $pillRect = New-Object System.Drawing.RectangleF($pillX, $pillY, $pillWidth, $pillHeight)
+        $pillGlowY = [float]($centerY - ($pillGlowHeight * 0.5))
+        $pillGlowRect = New-Object System.Drawing.RectangleF($pillX, $pillGlowY, $pillWidth, $pillGlowHeight)
+        $pillGlowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(20, $palette.Cursor))
+        $graphics.FillRectangle($pillGlowBrush, $pillGlowRect)
+        $pillGlowBrush.Dispose()
+        $pillPath = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $pillPath.AddEllipse($pillRect)
+        $pillBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, $palette.Cursor))
+        $graphics.FillPath($pillBrush, $pillPath)
+        $pillPath.Dispose(); $pillBrush.Dispose()
     }
 
     # El modo compacto no crea haloCursor ni haloPath: solo se libera lo usado.

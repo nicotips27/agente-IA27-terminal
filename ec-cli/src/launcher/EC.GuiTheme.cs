@@ -23,14 +23,14 @@ namespace Estalingrado.EcCli
         public static readonly Color CyanBright = ColorTranslator.FromHtml("#409CFF");
         public static readonly Color CyanSubtle = ColorTranslator.FromHtml("#163A5F");
         public static readonly Color Text = ColorTranslator.FromHtml("#F5F5F7");
-        public static readonly Color Muted = ColorTranslator.FromHtml("#A1A1A6");
-        public static readonly Color MutedDim = ColorTranslator.FromHtml("#8E8E93");
+        public static readonly Color Muted = ColorTranslator.FromHtml("#B9B9BE");
+        public static readonly Color MutedDim = ColorTranslator.FromHtml("#A1A1A6");
         public static readonly Color Border = ColorTranslator.FromHtml("#48484A");
         public static readonly Color Success = ColorTranslator.FromHtml("#30D158");
         public static readonly Color Warning = ColorTranslator.FromHtml("#FFD60A");
         public static readonly Color Danger = ColorTranslator.FromHtml("#FF453A");
         public static readonly Color DangerBright = ColorTranslator.FromHtml("#FF6961");
-        public static readonly Color OnAccent = ColorTranslator.FromHtml("#FFFFFF");
+        public static readonly Color OnAccent = ColorTranslator.FromHtml("#071521");
 
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
         private static extern int SetWindowTheme(IntPtr hWnd, string subAppName, string subIdList);
@@ -570,6 +570,7 @@ namespace Estalingrado.EcCli
         private bool selected;
         private bool hovered;
         private bool pressed;
+        private bool compact;
         private EcGlyphKind glyph = EcGlyphKind.Chat;
         private string hint = "";
 
@@ -603,6 +604,12 @@ namespace Estalingrado.EcCli
         {
             get { return selected; }
             set { selected = value; Invalidate(); }
+        }
+
+        internal bool Compact
+        {
+            get { return compact; }
+            set { compact = value; Invalidate(); }
         }
 
         internal EcGlyphKind Glyph
@@ -688,7 +695,11 @@ namespace Estalingrado.EcCli
             }
             Color textColor = !Enabled ? EcTheme.MutedDim : (selected ? EcTheme.Cyan : EcTheme.Text);
             Color iconColor = !Enabled ? EcTheme.MutedDim : (selected ? EcTheme.CyanBright : EcTheme.Muted);
-            EcGlyphs.Draw(e.Graphics, glyph, new Rectangle(13, (Height - 18) / 2, 18, 18), iconColor);
+            Rectangle glyphBounds = compact
+                ? new Rectangle((Width - 20) / 2, (Height - 20) / 2, 20, 20)
+                : new Rectangle(13, (Height - 18) / 2, 18, 18);
+            EcGlyphs.Draw(e.Graphics, glyph, glyphBounds, iconColor);
+            if (compact) { return; }
 
             int hintWidth = String.IsNullOrEmpty(hint) ? 0 : 52;
             Rectangle textBounds = new Rectangle(40, 0, Math.Max(1, Width - 40 - hintWidth - 8), Height);
@@ -723,16 +734,28 @@ namespace Estalingrado.EcCli
         internal EcWindowButton(EcWindowButtonKind kind)
         {
             this.kind = kind;
-            Size = new Size(26, 28);
+            Size = new Size(30, 32);
             Margin = new Padding(0);
             BackColor = EcTheme.TitleBar;
-            TabStop = false;
+            TabStop = true;
             Text = "";
             Cursor = Cursors.Hand;
             AccessibleName = kind.ToString();
+            AccessibleDescription = kind == EcWindowButtonKind.Close ? "Cerrar ventana" :
+                kind == EcWindowButtonKind.Minimize ? "Minimizar ventana" : "Maximizar o restaurar ventana";
             AccessibleRole = AccessibleRole.PushButton;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+                ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.Selectable, true);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+            }
         }
 
         protected override void OnMouseEnter(EventArgs e)
@@ -772,6 +795,15 @@ namespace Estalingrado.EcCli
             using (Pen pen = new Pen(ControlPaint.Dark(fill, 0.12F)))
             {
                 e.Graphics.DrawEllipse(pen, circle);
+            }
+            if (Focused)
+            {
+                Rectangle focusBounds = new Rectangle(2, 2, Math.Max(1, Width - 5), Math.Max(1, Height - 5));
+                using (GraphicsPath path = EcGraphics.RoundedRectangle(focusBounds, 6))
+                using (Pen pen = new Pen(EcTheme.CyanBright))
+                {
+                    e.Graphics.DrawPath(pen, path);
+                }
             }
             if (!hovered) { return; }
 
