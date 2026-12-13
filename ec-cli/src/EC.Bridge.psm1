@@ -246,7 +246,9 @@ function Write-ECGuiState {
         [string]$Web = 'OFF',
         [string]$ProviderKind = 'local',
         [bool]$ApiKeyReady = $true,
-        [int]$ProviderPid = 0
+        [int]$ProviderPid = 0,
+        [int]$MaxTabs = 1,
+        [string]$ActiveTabId = ''
     )
 
     [void](Write-ECGuiEvent @{
@@ -259,6 +261,8 @@ function Write-ECGuiState {
         providerKind = $ProviderKind
         apiKeyReady = $ApiKeyReady
         providerPid = $ProviderPid
+        maxTabs     = $MaxTabs
+        activeTabId = $ActiveTabId
     })
 }
 

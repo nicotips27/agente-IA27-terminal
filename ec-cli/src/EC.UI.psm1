@@ -24,6 +24,8 @@ function Get-ECUiState {
         favoriteModels   = @()
         openWorkspaces   = @()
         activeWorkspace  = ''
+        tabs             = @()
+        activeTabId      = ''
     }
 
     $path = Get-ECUiStatePath
@@ -37,6 +39,8 @@ function Get-ECUiState {
         if ($loaded.favoriteModels) { $state.favoriteModels = @($loaded.favoriteModels) }
         if ($loaded.openWorkspaces) { $state.openWorkspaces = @($loaded.openWorkspaces) }
         if ($loaded.activeWorkspace) { $state.activeWorkspace = [string]$loaded.activeWorkspace }
+        if ($loaded.tabs) { $state.tabs = @($loaded.tabs) }
+        if ($loaded.activeTabId) { $state.activeTabId = [string]$loaded.activeTabId }
     }
     catch { }
     return $state
@@ -240,6 +244,150 @@ function Load-ECWorkspaceSession {
             $systemMessage = New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name ([string]$loaded.agent) -Config $Config)
             $messages = @(@($systemMessage) + @($messages))
         }
+        return [pscustomobject]@{
+            messages = @($messages)
+            agent    = [string]$loaded.agent
+            model    = [string]$loaded.model
+            path     = $path
+        }
+    }
+    catch {
+        return $null
+    }
+}
+
+function Get-ECMaximumTabs {
+    param([object]$Config = (Get-ECConfig))
+
+    $mode = 'local'
+    if ($Config.provider -and $Config.provider.mode) { $mode = [string]$Config.provider.mode }
+    if ($mode -ieq 'api') {
+        $apiLimit = 64
+        if ($Config.ui -and [int]$Config.ui.apiMaxTabs -gt 0) { $apiLimit = [int]$Config.ui.apiMaxTabs }
+        return $apiLimit
+    }
+
+    $context = 6144
+    if ($Config.provider -and [int]$Config.provider.ctx -gt 0) { $context = [int]$Config.provider.ctx }
+    $perTab = 2048
+    if ($Config.ui -and [int]$Config.ui.localTabContextChars -gt 0) {
+        $perTab = [int]$Config.ui.localTabContextChars
+    }
+    $byContext = [Math]::Max(1, [int][Math]::Floor($context / $perTab))
+    $limit = $byContext
+    if ($Config.ui -and [int]$Config.ui.maxLocalTabs -gt 0) {
+        $limit = [Math]::Min($limit, [int]$Config.ui.maxLocalTabs)
+    }
+    return [Math]::Min(6, [Math]::Max(1, $limit))
+}
+
+function Get-ECTabs {
+    $state = Get-ECUiState
+    $result = @()
+    foreach ($entry in @($state.tabs)) {
+        $id = [string]$entry.id
+        if ([string]::IsNullOrWhiteSpace($id)) { continue }
+        $result += [pscustomobject]@{
+            id        = $id
+            title     = [string]$entry.title
+            workspace = [string]$entry.workspace
+            lastUsed  = [string]$entry.lastUsed
+        }
+    }
+    return @($result)
+}
+
+function Add-ECTab {
+    param(
+        [string]$Title = '',
+        [string]$Workspace = '',
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $state = Get-ECUiState
+    $maximum = Get-ECMaximumTabs -Config $Config
+    if (@($state.tabs).Count -ge $maximum) {
+        throw ('Se alcanzo el limite de ' + $maximum + ' pestañas para el modelo local. Cierra una o cambia a un modelo API.')
+    }
+
+    if ([string]::IsNullOrWhiteSpace($Workspace)) { $Workspace = Get-ECWorkspaceRoot }
+    if ([string]::IsNullOrWhiteSpace($Title)) { $Title = [System.IO.Path]::GetFileName($Workspace.TrimEnd('\', '/')) }
+    $id = 'tab-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $entry = [pscustomobject]@{
+        id        = $id
+        title     = $Title
+        workspace = $Workspace
+        lastUsed  = (Get-Date).ToString('o')
+    }
+    $state.tabs = @(@($state.tabs) + @($entry))
+    $state.activeTabId = $id
+    Save-ECUiState -State $state | Out-Null
+    return $entry
+}
+
+function Remove-ECTab {
+    param([string]$Id)
+
+    $state = Get-ECUiState
+    $tabs = @(@($state.tabs) | Where-Object { [string]$_.id -ine $Id })
+    $state.tabs = @($tabs)
+    if ([string]$state.activeTabId -ieq $Id) {
+        $state.activeTabId = ''
+        if ($tabs.Count -gt 0) { $state.activeTabId = [string]$tabs[0].id }
+    }
+    Save-ECUiState -State $state | Out-Null
+    return $state.activeTabId
+}
+
+function Set-ECTabActive {
+    param([string]$Id)
+
+    $state = Get-ECUiState
+    $state.activeTabId = $Id
+    $updated = @()
+    foreach ($entry in @($state.tabs)) {
+        if ([string]$entry.id -ieq $Id) {
+            $updated += [pscustomobject]@{ id = $entry.id; title = $entry.title; workspace = $entry.workspace; lastUsed = (Get-Date).ToString('o') }
+        }
+        else {
+            $updated += $entry
+        }
+    }
+    $state.tabs = @($updated)
+    Save-ECUiState -State $state | Out-Null
+    return $Id
+}
+
+function Get-ECTabSessionName {
+    param([string]$Id)
+    return ('tab-' + [regex]::Replace($Id, '[^a-zA-Z0-9_-]', '_'))
+}
+
+function Save-ECTabSession {
+    param(
+        [string]$Id,
+        [object[]]$Messages,
+        [string]$Agent = 'system',
+        [string]$Model = ''
+    )
+
+    $name = Get-ECTabSessionName -Id $Id
+    return (Save-ECSession -Name $name -Messages $Messages -Agent $Agent -Model $Model -Workspace '')
+}
+
+function Load-ECTabSession {
+    param(
+        [string]$Id,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $name = Get-ECTabSessionName -Id $Id
+    $path = Join-Path (Get-ECSessionDir) ($name + '.json')
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    try {
+        $loaded = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $messages = @($loaded.messages)
+        if ($messages.Count -eq 0) { return $null }
         return [pscustomobject]@{
             messages = @($messages)
             agent    = [string]$loaded.agent
@@ -890,6 +1038,8 @@ Export-ModuleMember -Function @(
     'Resolve-ECWorkspacePath', 'Set-ECWorkspace', 'Add-ECRecentWorkspace', 'Get-ECRecentWorkspaces',
     'Get-ECOpenWorkspaces', 'Add-ECOpenWorkspace', 'Remove-ECOpenWorkspace', 'Set-ECOpenWorkspaceActive',
     'Get-ECWorkspaceSessionName', 'Save-ECWorkspaceSession', 'Load-ECWorkspaceSession',
+    'Get-ECMaximumTabs', 'Get-ECTabs', 'Add-ECTab', 'Remove-ECTab', 'Set-ECTabActive',
+    'Get-ECTabSessionName', 'Save-ECTabSession', 'Load-ECTabSession',
     'Add-ECRecentModel', 'Toggle-ECFavoriteModel',
     'Get-ECModelCatalog', 'Get-ECActiveModel', 'Resolve-ECModelSelection',
     'Get-ECModelOptions', 'Set-ECActiveModel',

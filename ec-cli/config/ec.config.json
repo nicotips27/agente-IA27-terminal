@@ -461,7 +461,10 @@
   },
   "ui": {
     "stateFile": "data/ui-state.json",
-    "recentLimit": 10
+    "recentLimit": 10,
+    "localTabContextChars": 2048,
+    "maxLocalTabs": 3,
+    "apiMaxTabs": 64
   },
   "workspace": {
     "roots": [

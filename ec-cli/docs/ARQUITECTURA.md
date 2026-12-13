@@ -708,7 +708,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **592 PASS / 0 FAIL**. La compilación de ambos ejecutables también
+La suite actual fue verificada con **602 PASS / 0 FAIL**. La compilación de ambos ejecutables también
 fue verificada usando salidas temporales y `-NoIcon` para no escribir artefactos en el repositorio.
 
 ### Memoria y verificación del flujo
@@ -734,7 +734,23 @@ proyecto tiene una sesión propia en `security.sessionDir`, con nombre derivado 
 - Al cambiar de proyecto se guarda la conversación actual y se restaura la del destino, incluido su
   agente. El mensaje `system` se reconstruye siempre con el workspace activo.
 - La GUI lee directamente `data/ui-state.json` y muestra la sección **PROYECTOS** en la barra
-  lateral. `Ctrl+Tab` cambia al proyecto siguiente.
+  lateral.
+
+### Pestañas de conversacion
+
+Cada pestaña es una sesion independiente con id `tab-<8 hex>`, guardada en `sessions/tab-<id>.json`.
+`ui-state.json` conserva `tabs` y `activeTabId`. Al cambiar se guarda la conversacion actual y se
+restaura la del destino, incluido el agente. El worker publica `maxTabs` y `activeTabId` en el evento
+`state`; la GUI dibuja una franja de pestañas sobre la consola y deshabilita `+` al llegar al limite.
+
+`Get-ECMaximumTabs` define el limite:
+
+- local: `floor(provider.ctx / ui.localTabContextChars)`, acotado por `ui.maxLocalTabs` y por un tope
+  de 6. Valor actual: 3.
+- API: `ui.apiMaxTabs` (64 por defecto).
+
+Comandos: `/tab new`, `/tab list`, `/tab close`, `/tab next`, `/tab prev`, `/tab switch <id>`.
+Atajos: `Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`.
 
 ## Automatización de pruebas de interfaz (EcProbe / ecprobe.exe)
 

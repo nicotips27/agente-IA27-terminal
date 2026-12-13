@@ -1511,6 +1511,55 @@ finally {
     Remove-Item -LiteralPath $multiRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# --- Pestañas con limite segun proveedor ------------------------------------
+$tabsRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('ec-tabs-test-' + [guid]::NewGuid().ToString('N'))
+$tabsState = Join-Path $tabsRoot 'ui-state.json'
+$tabsConfigPath = Join-Path $tabsRoot 'ec.config.json'
+$previousConfigPath = Get-ECRuntime 'ConfigPath'
+$previousUiStatePath = Get-ECRuntime 'UiStatePath'
+$previousWorkspace = Get-ECRuntime 'Workspace'
+try {
+    New-Item -ItemType Directory -Path $tabsRoot -Force | Out-Null
+    $tabsConfig = Get-ECConfig
+    $tabsConfig.provider.mode = 'local'
+    $tabsConfig.provider.ctx = 6144
+    $tabsConfig.ui | Add-Member -NotePropertyName maxLocalTabs -NotePropertyValue 2 -Force
+    $tabsConfig.ui | Add-Member -NotePropertyName apiMaxTabs -NotePropertyValue 32 -Force
+    $tabsConfig.ui | Add-Member -NotePropertyName localTabContextChars -NotePropertyValue 2048 -Force
+    $tabsConfig.security.sessionDir = 'sessions'
+    $tabsConfig.security.auditLog = 'audit.log'
+    $tabsConfig | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $tabsConfigPath -Encoding UTF8
+    Set-ECRuntime @{ ConfigPath = $tabsConfigPath; UiStatePath = $tabsState; Workspace = $tabsRoot }
+
+    Assert-True ((Get-ECMaximumTabs) -eq 2) 'El limite local usa ctx y override de configuracion'
+    $first = Add-ECTab -Title 'Proyecto A'
+    $second = Add-ECTab -Title 'Proyecto B'
+    Assert-True (@(Get-ECTabs).Count -eq 2) 'Se pueden abrir dos pestañas locales'
+    Assert-Throws { Add-ECTab -Title 'Proyecto C' } 'El limite local bloquea una tercera pestaña'
+    Assert-True ([string](Get-ECUiState).activeTabId -ieq [string]$second.id) 'La pestaña nueva queda activa'
+
+    $tabMessages = @(
+        (New-ECMessage 'system' 'Sistema de pestaña'),
+        (New-ECMessage 'user' 'Conversacion de la pestaña B')
+    )
+    $tabSessionPath = Save-ECTabSession -Id ([string]$second.id) -Messages $tabMessages -Agent 'plan' -Model 'minimax/minimax-m3.1-flash'
+    Assert-True (Test-Path -LiteralPath $tabSessionPath -PathType Leaf) 'La conversacion se guarda por pestaña'
+    $tabLoaded = Load-ECTabSession -Id ([string]$second.id)
+    Assert-True ($tabLoaded -and @($tabLoaded.messages).Count -eq 2) 'La conversacion de la pestaña se restaura'
+    Assert-True ([string]$tabLoaded.agent -eq 'plan') 'El agente se conserva por pestaña'
+
+    $apiConfig = Get-ECConfig
+    $apiConfig.provider.mode = 'api'
+    Assert-True ((Get-ECMaximumTabs -Config $apiConfig) -eq 32) 'El modo API usa un limite alto configurable'
+    $nextActive = Remove-ECTab -Id ([string]$second.id)
+    Assert-True (@(Get-ECTabs).Count -eq 1) 'Se puede cerrar una pestaña'
+    Assert-True ([string]$nextActive -ieq [string]$first.id) 'Al cerrar la activa se elige otra pestaña'
+}
+finally {
+    Set-ECRuntime @{ ConfigPath = $previousConfigPath; UiStatePath = $previousUiStatePath; Workspace = $previousWorkspace }
+    Remove-Item -LiteralPath $tabsRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # --- Automatizacion de pruebas de interfaz (EcProbe) -------------------------
 $ecprobeSource = Get-Content -LiteralPath (Join-Path $root '..\..\..\AppData\Local\Temp\opencode\ec-ws-harness\EcProbe.cs') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
 if ($ecprobeSource) {

@@ -356,6 +356,7 @@ function Show-ECHelp {
         ('/workspace', 'Abre el selector de ruta de trabajo'),
         ('/workspace <ruta>', 'Cambia el workspace permitido'),
         ('/path <ruta>', 'Alias rapido de /workspace'),
+        ('/tab new|list|close|next|prev|switch', 'Gestiona pestañas de conversacion'),
         ('/network [on|off|status|test]', 'Gestiona el acceso web de la sesion'),
         ('/knowledge status|search|download|reindex', 'Gestiona la base local de seguridad'),
         ('/scan <target> [quick|standard]', 'Escaneo activo autorizado'),
@@ -456,6 +457,61 @@ function Register-ECConsoleShortcuts {
     catch {
         return $false
     }
+}
+
+function Set-ECActiveTab {
+    param(
+        [string]$Id,
+        [hashtable]$Context
+    )
+
+    $state = Get-ECUiState
+    $currentId = [string]$state.activeTabId
+    $modelId = [string](Get-ECRuntime 'ModelId')
+    if (-not [string]::IsNullOrWhiteSpace($currentId)) {
+        try {
+            Save-ECTabSession -Id $currentId -Messages @($Context.Messages.ToArray()) -Agent ([string]$Context.Agent) -Model $modelId | Out-Null
+        }
+        catch { }
+    }
+    else {
+        $previous = Get-ECWorkspaceRoot
+        if (-not [string]::IsNullOrWhiteSpace($previous)) {
+            try { Save-ECWorkspaceSession -Messages @($Context.Messages.ToArray()) -Agent ([string]$Context.Agent) -Model $modelId -Workspace $previous | Out-Null } catch { }
+        }
+    }
+
+    $tab = @(Get-ECTabs | Where-Object { [string]$_.id -ieq $Id } | Select-Object -First 1)
+    if ($tab.Count -eq 0) { throw "No existe la pestaña '$Id'" }
+    $target = $tab[0]
+
+    if (-not [string]::IsNullOrWhiteSpace([string]$target.workspace)) {
+        $workspace = Set-ECWorkspace -Path ([string]$target.workspace)
+        Add-ECOpenWorkspace -Path $workspace | Out-Null
+        Set-ECOpenWorkspaceActive -Path $workspace | Out-Null
+    }
+
+    $loaded = Load-ECTabSession -Id ([string]$target.id) -Config $Context.Config
+    $messages = New-Object System.Collections.ArrayList
+    if ($loaded) {
+        foreach ($item in @($loaded.messages)) { [void]$messages.Add($item) }
+        if (-not [string]::IsNullOrWhiteSpace([string]$loaded.agent)) {
+            $candidate = Get-ECAgent -Name ([string]$loaded.agent)
+            if ($candidate -and (Test-ECAgentSelectable -AgentName ([string]$candidate.name))) {
+                $Context.Agent = [string]$candidate.name
+                Set-ECRuntime @{ Agent = $Context.Agent }
+            }
+        }
+    }
+    else {
+        [void]$messages.Add((New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $Context.Agent -Config $Context.Config)))
+    }
+    if (@($messages | Where-Object { $_.role -eq 'system' }).Count -eq 0) {
+        $messages.Insert(0, (New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $Context.Agent -Config $Context.Config)))
+    }
+    $Context.Messages = $messages
+    Set-ECTabActive -Id ([string]$target.id) | Out-Null
+    return $target
 }
 
 function Set-ECActiveProjectWorkspace {
@@ -637,6 +693,73 @@ function Invoke-ECSlashCommand {
             Write-ECColor ('  [HARNESS] MISION: {0}' -f $argument) $config.theme.primary
             [void]$Context.Messages.Add((New-ECMessage 'user' ("MISION: {0}" -f $argument)))
             Invoke-ECAgentTurn -Messages $Context.Messages -AgentName $Context.Agent -Config $config -Query $argument
+        }
+        'tab' {
+            $action = 'list'
+            $target = ''
+            $parts = @($argument -split '\s+', 2)
+            if ($parts.Count -ge 2 -and @('new', 'close', 'switch') -contains $parts[0].ToLowerInvariant()) {
+                $action = $parts[0].ToLowerInvariant()
+                $target = $parts[1].Trim()
+            }
+            elseif (@('new', 'close', 'switch', 'next', 'prev', 'list') -contains $argument.ToLowerInvariant()) {
+                $action = $argument.ToLowerInvariant()
+            }
+            elseif ($argument) {
+                $action = 'switch'
+                $target = $argument
+            }
+
+            try {
+                $maximum = Get-ECMaximumTabs -Config $config
+                if ($action -eq 'new') {
+                    $created = Add-ECTab -Title $target -Config $config
+                    [void](Set-ECActiveTab -Id ([string]$created.id) -Context $Context)
+                    Write-ECColor ("Pestana nueva: {0} ({1}/{2})" -f $created.title, @(Get-ECTabs).Count, $maximum) $config.theme.secondary
+                }
+                elseif ($action -eq 'close') {
+                    $state = Get-ECUiState
+                    $id = if ($target) { $target } else { [string]$state.activeTabId }
+                    if (-not $id) { Write-ECColor 'No hay pestaña activa para cerrar.' $config.theme.muted; break }
+                    try { Save-ECTabSession -Id $id -Messages @($Context.Messages.ToArray()) -Agent ([string]$Context.Agent) -Model ([string](Get-ECRuntime 'ModelId')) | Out-Null } catch { }
+                    $nextId = Remove-ECTab -Id $id
+                    if ($nextId) { [void](Set-ECActiveTab -Id $nextId -Context $Context) }
+                    else {
+                        $messages = New-Object System.Collections.ArrayList
+                        [void]$messages.Add((New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $Context.Agent -Config $config)))
+                        $Context.Messages = $messages
+                    }
+                    Write-ECColor 'Pestana cerrada.' $config.theme.secondary
+                }
+                elseif ($action -eq 'next' -or $action -eq 'prev') {
+                    $tabs = @(Get-ECTabs)
+                    if ($tabs.Count -lt 2) { Write-ECColor 'Solo hay una pestaña.' $config.theme.muted; break }
+                    $activeId = [string](Get-ECUiState).activeTabId
+                    $index = 0
+                    for ($i = 0; $i -lt $tabs.Count; $i++) {
+                        if ([string]$tabs[$i].id -ieq $activeId) { $index = $i; break }
+                    }
+                    $index = if ($action -eq 'next') { ($index + 1) % $tabs.Count } else { ($index - 1 + $tabs.Count) % $tabs.Count }
+                    [void](Set-ECActiveTab -Id ([string]$tabs[$index].id) -Context $Context)
+                }
+                elseif ($action -eq 'switch') {
+                    if (-not $target) { Write-ECColor 'Falta el id de la pestaña.' $config.theme.warning; break }
+                    [void](Set-ECActiveTab -Id $target -Context $Context)
+                }
+                else {
+                    $tabs = @(Get-ECTabs)
+                    $activeId = [string](Get-ECUiState).activeTabId
+                    Write-ECColor ("Pestañas: {0}/{1} (limite local: {2})" -f $tabs.Count, $tabs.Count, $maximum) $config.theme.secondary
+                    foreach ($entry in $tabs) {
+                        $marker = if ([string]$entry.id -ieq $activeId) { '*' } else { ' ' }
+                        Write-ECColor (" {0} {1}  {2}  [{3}]" -f $marker, $entry.id, $entry.title, $entry.workspace) $config.theme.muted
+                    }
+                }
+                Show-ECStatusPanel -Config $config
+            }
+            catch {
+                Write-ECColor "[ERROR] $($_.Exception.Message)" $config.theme.error
+            }
         }
         { $_ -in @('workspace', 'path', 'workdir') } {
             if ($argument -ieq 'list') {
@@ -1104,7 +1227,8 @@ function Publish-ECGuiState {
     Set-ECRuntime @{ ModelId = $modelId; ProviderKind = $kind }
     Write-ECGuiState -Agent $Context.Agent -Model $modelId -Workspace (Get-ECWorkspaceRoot) `
         -Network $networkLabel -Web $(if ($webEnabled) { 'ON' } else { 'OFF' }) `
-        -ProviderKind $kind -ApiKeyReady $apiReady -ProviderPid ([int]$providerStatus.ProcessId)
+        -ProviderKind $kind -ApiKeyReady $apiReady -ProviderPid ([int]$providerStatus.ProcessId) `
+        -MaxTabs (Get-ECMaximumTabs -Config $Context.Config) -ActiveTabId ([string](Get-ECUiState).activeTabId)
 }
 
 function Start-ECRepl {
@@ -1291,7 +1415,7 @@ Export-ModuleMember -Function @(
     'Show-ECBanner', 'Show-ECStatusPanel', 'Get-ECIr3c5Art', 'Get-ECStatusModelLabel',
     'Get-ECActionsFromText', 'Invoke-ECAgentTurn',
     'Show-ECModelList', 'Show-ECWorkspaceList', 'Invoke-ECModelSelection',
-    'Publish-ECGuiState', 'Set-ECActiveProjectWorkspace', 'Invoke-ECSlashCommand', 'Start-ECRepl',
+    'Publish-ECGuiState', 'Set-ECActiveProjectWorkspace', 'Set-ECActiveTab', 'Invoke-ECSlashCommand', 'Start-ECRepl',
     'Show-ECHelp', 'Show-ECCommandPalette', 'Get-ECSelectableAgentNames',
     'Set-ECConsoleAgent', 'Invoke-ECNextSelectableAgent', 'Register-ECConsoleShortcuts',
     'Get-ECConsoleContext'

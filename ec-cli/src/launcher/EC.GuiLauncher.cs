@@ -48,6 +48,8 @@ namespace Estalingrado.EcCli
         public string color;
         public bool newline;
         public string web;
+        public int maxTabs;
+        public string activeTabId;
         public SelectOption[] options;
     }
 
@@ -85,6 +87,16 @@ namespace Estalingrado.EcCli
         public int version;
         public EcOpenWorkspace[] openWorkspaces;
         public string activeWorkspace;
+        public EcTabInfo[] tabs;
+        public string activeTabId;
+    }
+
+    internal sealed class EcTabInfo
+    {
+        public string id;
+        public string title;
+        public string workspace;
+        public string lastUsed;
     }
 
     internal static class Program
@@ -143,6 +155,11 @@ namespace Estalingrado.EcCli
         private FlowLayoutPanel navBar;
         private FlowLayoutPanel projectsHost;
         private readonly List<EcSidebarButton> workspaceButtons = new List<EcSidebarButton>();
+        private FlowLayoutPanel tabStrip;
+        private Button newTabButton;
+        private readonly List<Button> tabButtons = new List<Button>();
+        private int maxTabs = 1;
+        private string activeTabId = "";
         private TableLayoutPanel contentLayout;
         private TableLayoutPanel sidebarLayout;
         private TableLayoutPanel mainLayout;
@@ -572,9 +589,10 @@ namespace Estalingrado.EcCli
             mainLayout.Margin = new Padding(0);
             mainLayout.Padding = new Padding(0);
             mainLayout.ColumnCount = 1;
-            mainLayout.RowCount = 4;
+            mainLayout.RowCount = 5;
             mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76F));
+            mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             // El composer necesita varias lineas reales de texto, no una franja de 158 px.
@@ -587,6 +605,16 @@ namespace Estalingrado.EcCli
             mainHeader.Dock = DockStyle.Fill;
             mainHeader.BackColor = EcTheme.Background;
             mainLayout.Controls.Add(mainHeader, 0, 0);
+
+            tabStrip = new FlowLayoutPanel();
+            tabStrip.Dock = DockStyle.Fill;
+            tabStrip.FlowDirection = FlowDirection.LeftToRight;
+            tabStrip.WrapContents = false;
+            tabStrip.AutoScroll = false;
+            tabStrip.Margin = new Padding(0);
+            tabStrip.Padding = new Padding(24, 4, 24, 2);
+            tabStrip.BackColor = EcTheme.Background;
+            mainLayout.Controls.Add(tabStrip, 0, 1);
 
             Label conversationTitle = new Label();
             conversationTitle.AutoSize = true;
@@ -621,7 +649,7 @@ namespace Estalingrado.EcCli
             consoleArea.Dock = DockStyle.Fill;
             consoleArea.BackColor = EcTheme.Background;
             consoleArea.Padding = new Padding(24, 2, 24, 8);
-            mainLayout.Controls.Add(consoleArea, 0, 1);
+            mainLayout.Controls.Add(consoleArea, 0, 2);
 
             EcCardPanel consoleCard = new EcCardPanel();
             consoleCard.Dock = DockStyle.Fill;
@@ -718,7 +746,7 @@ namespace Estalingrado.EcCli
             statusBar.ForeColor = EcTheme.Muted;
             statusBar.Padding = new Padding(16, 1, 16, 1);
             statusBar.Renderer = new EcToolStripRenderer(false);
-            mainLayout.Controls.Add(statusBar, 0, 2);
+            mainLayout.Controls.Add(statusBar, 0, 3);
 
             agentLabel = new ToolStripStatusLabel("AGENTE  -");
             agentLabel.ForeColor = EcTheme.Cyan;
@@ -748,7 +776,7 @@ namespace Estalingrado.EcCli
             composerArea.Dock = DockStyle.Fill;
             composerArea.BackColor = EcTheme.Background;
             composerArea.Padding = new Padding(24, 10, 24, 18);
-            mainLayout.Controls.Add(composerArea, 0, 3);
+            mainLayout.Controls.Add(composerArea, 0, 4);
 
             EcCardPanel composerCard = new EcCardPanel();
             composerCard.Dock = DockStyle.Fill;
@@ -900,6 +928,7 @@ namespace Estalingrado.EcCli
             UpdateInputCounter(inputBox, EventArgs.Empty);
             ApplyResponsiveLayout();
             RefreshProjectList();
+            RefreshTabs();
             Resize += delegate { ApplyResponsiveLayout(); };
         }
 
@@ -908,9 +937,9 @@ namespace Estalingrado.EcCli
             if (mainLayout == null || contentLayout == null) { return; }
 
             int composerHeight = Math.Max(230, Math.Min(280, ClientSize.Height / 3));
-            if (mainLayout.RowStyles.Count > 3)
+            if (mainLayout.RowStyles.Count > 4)
             {
-                mainLayout.RowStyles[3].Height = composerHeight;
+                mainLayout.RowStyles[4].Height = composerHeight;
             }
 
             if (sidebarLayout != null && sidebarLayout.RowStyles.Count > 2)
@@ -1081,6 +1110,83 @@ namespace Estalingrado.EcCli
             }
             int next = (index + 1) % projects.Count;
             QueueCommand("/workspace switch " + projects[next].path);
+        }
+
+        private List<EcTabInfo> ReadTabs()
+        {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "ui-state.json");
+            try
+            {
+                if (!File.Exists(path)) { return new List<EcTabInfo>(); }
+                string json = File.ReadAllText(path, new UTF8Encoding(false));
+                EcUiStateFile state = serializer.Deserialize<EcUiStateFile>(json);
+                if (state == null || state.tabs == null) { return new List<EcTabInfo>(); }
+                return new List<EcTabInfo>(state.tabs);
+            }
+            catch
+            {
+                return new List<EcTabInfo>();
+            }
+        }
+
+        private void RefreshTabs()
+        {
+            if (tabStrip == null) { return; }
+            foreach (Button button in tabButtons) { tabStrip.Controls.Remove(button); }
+            tabButtons.Clear();
+            if (newTabButton != null) { tabStrip.Controls.Remove(newTabButton); }
+
+            List<EcTabInfo> tabs = ReadTabs();
+            foreach (EcTabInfo tab in tabs)
+            {
+                if (tab == null || String.IsNullOrEmpty(tab.id)) { continue; }
+                string id = tab.id;
+                string title = String.IsNullOrEmpty(tab.title) ? id : tab.title;
+                bool selected = String.Equals(id, activeTabId, StringComparison.OrdinalIgnoreCase);
+                Button button = EcControls.SecondaryButton(title);
+                button.AutoSize = false;
+                button.Size = new Size(130, 26);
+                button.Margin = new Padding(0, 0, 6, 0);
+                button.Font = new Font("Segoe UI", 8F);
+                button.BackColor = selected ? EcTheme.CyanSubtle : EcTheme.Surface;
+                button.ForeColor = selected ? EcTheme.Cyan : EcTheme.Text;
+                button.Click += delegate { QueueCommand("/tab switch " + id); };
+                ContextMenuStrip menu = CreateContextMenu();
+                AddMenuCommand(menu, "Cerrar pestaña", "/tab close " + id);
+                button.ContextMenuStrip = menu;
+                uiToolTip.SetToolTip(button, (String.IsNullOrEmpty(tab.workspace) ? title : tab.workspace) + "  |  clic derecho: cerrar");
+                tabStrip.Controls.Add(button);
+                tabButtons.Add(button);
+            }
+
+            newTabButton = EcControls.SecondaryButton("+");
+            newTabButton.AutoSize = false;
+            newTabButton.Size = new Size(28, 26);
+            newTabButton.Margin = new Padding(0);
+            newTabButton.Font = new Font("Segoe UI Semibold", 10F);
+            newTabButton.Enabled = tabs.Count < maxTabs;
+            newTabButton.Click += delegate { QueueCommand("/tab new"); };
+            uiToolTip.SetToolTip(newTabButton, newTabButton.Enabled
+                ? "Nueva pestaña (Ctrl+T)"
+                : ("Limite de " + maxTabs + " pestañas con modelo local. Usa un modelo API para mas."));
+            tabStrip.Controls.Add(newTabButton);
+        }
+
+        private void CycleTab()
+        {
+            List<EcTabInfo> tabs = ReadTabs();
+            if (tabs.Count < 2) { return; }
+            int index = 0;
+            for (int i = 0; i < tabs.Count; i++)
+            {
+                if (String.Equals(tabs[i].id, activeTabId, StringComparison.OrdinalIgnoreCase))
+                {
+                    index = i;
+                    break;
+                }
+            }
+            int next = (index + 1) % tabs.Count;
+            QueueCommand("/tab switch " + tabs[next].id);
         }
 
         private void AttachTitleBarInteraction(Control control)
@@ -1345,6 +1451,9 @@ namespace Estalingrado.EcCli
                     lastModel = evt.model;
                     activeWorkspace = String.IsNullOrEmpty(evt.workspace) ? "-" : evt.workspace;
                     RefreshProjectList();
+                    maxTabs = evt.maxTabs > 0 ? evt.maxTabs : 1;
+                    activeTabId = evt.activeTabId ?? "";
+                    RefreshTabs();
                     activeWeb = String.IsNullOrEmpty(evt.web) ? "-" : evt.web;
                     activeNetwork = String.IsNullOrEmpty(evt.network) ? "-" : evt.network;
                     networkLabel.ForeColor = String.Equals(evt.web, "ON", StringComparison.OrdinalIgnoreCase)
@@ -1601,7 +1710,9 @@ namespace Estalingrado.EcCli
                 case Keys.D3: InvokeEcNavigationShortcut("Modelos"); break;
                 case Keys.D4: InvokeEcNavigationShortcut("Agente"); break;
                 case Keys.B: ToggleSidebar(); break;
-                case Keys.Tab: CycleProject(); break;
+                case Keys.Tab: CycleTab(); break;
+                case Keys.T: QueueCommand("/tab new"); break;
+                case Keys.W: QueueCommand("/tab close"); break;
                 case Keys.L:
                     if (!busy) { QueueCommand("/clear"); }
                     break;
@@ -1840,6 +1951,10 @@ namespace Estalingrado.EcCli
             entries.Add(new EcCommandEntry("/use", "Alias de /model", "Modelos"));
             entries.Add(new EcCommandEntry("/workspace", "Abre el selector de rutas de trabajo", "Workspace"));
             entries.Add(new EcCommandEntry("/path", "Alias rapido de /workspace", "Workspace"));
+            entries.Add(new EcCommandEntry("/tab new", "Abre una pestaña nueva", "Pestañas"));
+            entries.Add(new EcCommandEntry("/tab list", "Lista pestañas abiertas", "Pestañas"));
+            entries.Add(new EcCommandEntry("/tab next", "Pasa a la pestaña siguiente", "Pestañas"));
+            entries.Add(new EcCommandEntry("/tab close", "Cierra la pestaña actual", "Pestañas"));
             entries.Add(new EcCommandEntry("/network", "Estado y control de la red web", "Red"));
             entries.Add(new EcCommandEntry("/knowledge", "Gestiona la base local de seguridad", "Conocimiento"));
             entries.Add(new EcCommandEntry("/scan", "Escaneo activo autorizado", "Seguridad"));
@@ -3106,7 +3221,9 @@ namespace Estalingrado.EcCli
                 "Ctrl+2  workspace" + Environment.NewLine +
                 "Ctrl+3  modelos" + Environment.NewLine +
                 "Ctrl+4  agente" + Environment.NewLine +
-                "Ctrl+Tab proyecto siguiente" + Environment.NewLine +
+                "Ctrl+T  nueva pestaña" + Environment.NewLine +
+                "Ctrl+W  cerrar pestaña" + Environment.NewLine +
+                "Ctrl+Tab pestaña siguiente" + Environment.NewLine +
                 "Ctrl+K  cambiar de modelo" + Environment.NewLine +
                 "Ctrl+P  paleta de comandos" + Environment.NewLine +
                 "Ctrl+L  limpiar consola" + Environment.NewLine +

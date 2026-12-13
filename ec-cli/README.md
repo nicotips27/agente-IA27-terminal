@@ -526,7 +526,7 @@ ejemplos *few-shot* que guían al modelo en cada turno:
 /help, /commands, /skills, /agents, /agent, /tools, /status, /models, /model, /use, /workspace,
 /network [on|off|status|test], /knowledge status|search|download|reindex, /scan, /router,
 /session new|list|save|load, /clear, /compact, /undo, /redo, /remember [tema] [texto],
-/verify [quick], /harness <mision>,
+/verify [quick], /tab new|list|close|next|prev|switch <id>, /harness <mision>,
 /permissions, /audit, /config, /history, /exit
 ```
 
@@ -562,12 +562,24 @@ Ejemplos:
 /remember minimax OpenRouter       guarda memoria entre sesiones (tema + texto)
 /verify                            valida JSON, compila en temporal y corre la suite
 /verify quick                      solo valida JSON, sin build ni suite
+/tab new                           abre una pestaña nueva (Ctrl+T)
+/tab list                          lista pestañas y limite segun proveedor
+/tab next                          pestaña siguiente (Ctrl+Tab)
+/tab close                         cierra la pestaña actual (Ctrl+W)
 ```
 
 Atajo directo: `/scan 192.168.1.1 quick` cambia al agente `scan` y lanza el perfil rápido.
 `/router` hace lo mismo con el agente de auditoría de router, que no crackea claves WiFi.
-`Ctrl+Tab` cambia al siguiente proyecto abierto; los proyectos también aparecen en la barra lateral.
-Cada proyecto conserva su propia conversación: al cambiar, se guarda la actual y se restaura la del destino.
+`Ctrl+T` abre una pestaña, `Ctrl+W` la cierra y `Ctrl+Tab` pasa a la siguiente. Los proyectos también
+aparecen en la barra lateral. Cada pestaña conserva su propia conversación y su agente: al cambiar se
+guarda la actual y se restaura la del destino.
+
+El número de pestañas depende del proveedor:
+
+- **Modelo local**: se calcula con `floor(provider.ctx / ui.localTabContextChars)` y se limita con
+  `ui.maxLocalTabs` (tope 6). Con la configuración actual: `6144 / 2048 = 3` pestañas. El botón `+`
+  se deshabilita al llegar al límite.
+- **Modelo API**: se usa `ui.apiMaxTabs` (64 por defecto). Prácticamente ilimitado para uso normal.
 
 ## 8. Extensibilidad, permisos finos, contexto y snapshots
 

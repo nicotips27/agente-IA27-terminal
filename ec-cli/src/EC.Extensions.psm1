@@ -5,7 +5,7 @@ $script:ECBuiltinCommandNames = @(
     'help', 'commands', 'skills', 'agents', 'agent', 'tools', 'status', 'models', 'model',
     'use', 'workspace', 'path', 'workdir', 'network', 'knowledge', 'scan', 'router',
     'session', 'clear', 'harness', 'permissions', 'audit', 'config', 'history', 'compact',
-    'undo', 'redo', 'remember', 'verify', 'exit', 'quit'
+    'undo', 'redo', 'remember', 'verify', 'tab', 'exit', 'quit'
 )
 
 function Test-ECSimpleGlob {
