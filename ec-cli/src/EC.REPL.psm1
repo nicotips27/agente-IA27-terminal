@@ -1329,6 +1329,10 @@ function Start-ECRepl {
         }
         Set-ECRuntime @{ Agent = $agentName }
 
+        if (@(Get-ECUiState).tabs.Count -eq 0) {
+            [void](Add-ECTab -Title 'Conversacion' -Workspace (Get-ECWorkspaceRoot) -Config $config)
+        }
+
         Publish-ECGuiState -Context $context
         if ($guiMode) { Write-ECGuiIdle }
         else { [void](Register-ECConsoleShortcuts -Context $context) }

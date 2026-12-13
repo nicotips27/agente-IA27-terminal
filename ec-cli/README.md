@@ -562,7 +562,7 @@ Ejemplos:
 /remember minimax OpenRouter       guarda memoria entre sesiones (tema + texto)
 /verify                            valida JSON, compila en temporal y corre la suite
 /verify quick                      solo valida JSON, sin build ni suite
-/tab new                           abre una pestaña nueva (Ctrl+T)
+/tab new                           abre una pestaña nueva (Ctrl+T); la primera se crea sola al iniciar
 /tab list                          lista pestañas y limite segun proveedor
 /tab next                          pestaña siguiente (Ctrl+Tab)
 /tab close                         cierra la pestaña actual (Ctrl+W)

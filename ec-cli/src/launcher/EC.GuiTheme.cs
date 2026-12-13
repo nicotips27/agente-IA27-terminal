@@ -701,8 +701,8 @@ namespace Estalingrado.EcCli
             EcGlyphs.Draw(e.Graphics, glyph, glyphBounds, iconColor);
             if (compact) { return; }
 
-            int hintWidth = String.IsNullOrEmpty(hint) ? 0 : 52;
-            Rectangle textBounds = new Rectangle(40, 0, Math.Max(1, Width - 40 - hintWidth - 8), Height);
+            int hintWidth = String.IsNullOrEmpty(hint) ? 0 : 44;
+            Rectangle textBounds = new Rectangle(40, 0, Math.Max(1, Width - 40 - hintWidth - 4), Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, textBounds, textColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
