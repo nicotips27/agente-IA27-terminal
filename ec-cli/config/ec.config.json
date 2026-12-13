@@ -9,7 +9,7 @@
     "terminal": "IA27 TERMINAL"
   },
   "provider": {
-    "mode": "local",
+    "mode": "api",
     "exe": "bin/llama-server.exe",
     "host": "127.0.0.1",
     "port": 18080,
@@ -21,7 +21,7 @@
     "extraArgs": [],
     "startupTimeoutSec": 180,
     "api": "openrouter",
-    "apiModel": ""
+    "apiModel": "minimax/minimax-m3.1-flash"
   },
   "apiProviders": [
     {
@@ -57,6 +57,13 @@
           "context": 131072,
           "tools": true,
           "license": "Llama 3.3 Community License"
+        },
+        {
+          "id": "minimax/minimax-m3.1-flash",
+          "name": "MiniMax M3.1 Flash",
+          "context": 1048576,
+          "tools": true,
+          "license": "revisar terminos en openrouter.ai"
         }
       ]
     },

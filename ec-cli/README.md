@@ -13,9 +13,14 @@ propio y los atajos están documentados en [ARQUITECTURA.md](docs/ARQUITECTURA.m
 
 ## Estado de privacidad y conexión
 
-- **La inferencia siempre es local.** EC CLI ejecuta el modelo GGUF con el `llama-server` portable
-  incluido en `bin/`, escuchando solo en `127.0.0.1:18080`. No usa Ollama, LM Studio ni un
-  proveedor de inferencia remoto.
+- **La inferencia local es el modo por defecto y el más privado.** EC CLI ejecuta el modelo GGUF con
+  el `llama-server` portable incluido en `bin/`, escuchando solo en `127.0.0.1:18080`. No usa Ollama
+  ni LM Studio.
+- **EC CLI también admite proveedores API compatibles con OpenAI** (`config/ec.config.json →
+  provider.mode = api` y `apiProviders[]`), como OpenRouter, Groq o NVIDIA. Cuando elegís un modelo
+  API, el texto del turno sale al proveedor correspondiente. La configuración actual del workspace
+  usa OpenRouter con `minimax/minimax-m3.1-flash`. Para volver a inferencia local, elegí un modelo
+  `local/...` en `/models` o dejá `provider.mode = "local"`.
 - **El subsistema web de EC CLI usa únicamente `web_search` y `web_fetch` para acceder a
   Internet.** Por configuración y por defecto, cada solicitud lanzada por esas herramientas
   requiere una confirmación explícita. `/network off` las deshabilita para la sesión.
@@ -520,7 +525,8 @@ ejemplos *few-shot* que guían al modelo en cada turno:
 ```text
 /help, /commands, /skills, /agents, /agent, /tools, /status, /models, /model, /use, /workspace,
 /network [on|off|status|test], /knowledge status|search|download|reindex, /scan, /router,
-/session new|list|save|load, /clear, /compact, /undo, /redo, /harness <mision>,
+/session new|list|save|load, /clear, /compact, /undo, /redo, /remember [tema] [texto],
+/verify [quick], /harness <mision>,
 /permissions, /audit, /config, /history, /exit
 ```
 
@@ -548,6 +554,11 @@ Ejemplos:
 /compact                           resume el historial actual de la conversacion
 /undo                              revierte el ultimo turno (archivos + conversacion)
 /redo                              reaplica el turno deshecho
+/plan revisar el flujo de memoria  comando declarativo: plan sin modificar archivos
+/review                            comando declarativo: revision solo lectura
+/remember minimax OpenRouter       guarda memoria entre sesiones (tema + texto)
+/verify                            valida JSON, compila en temporal y corre la suite
+/verify quick                      solo valida JSON, sin build ni suite
 ```
 
 Atajo directo: `/scan 192.168.1.1 quick` cambia al agente `scan` y lanza el perfil rápido.

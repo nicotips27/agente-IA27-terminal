@@ -5,7 +5,7 @@ $script:ECBuiltinCommandNames = @(
     'help', 'commands', 'skills', 'agents', 'agent', 'tools', 'status', 'models', 'model',
     'use', 'workspace', 'path', 'workdir', 'network', 'knowledge', 'scan', 'router',
     'session', 'clear', 'harness', 'permissions', 'audit', 'config', 'history', 'compact',
-    'undo', 'redo', 'exit', 'quit'
+    'undo', 'redo', 'remember', 'verify', 'exit', 'quit'
 )
 
 function Test-ECSimpleGlob {
@@ -53,6 +53,285 @@ function Get-ECRelativeWorkspacePath {
         return $full.Substring($prefix.Length).Replace('\', '/')
     }
     return $full.Replace('\', '/')
+}
+
+# ---------------------------------------------------------------------------
+# Memoria entre sesiones (.opencode/context)
+# ---------------------------------------------------------------------------
+
+function Get-ECMemoryDirectory {
+    param([object]$Config = (Get-ECConfig))
+
+    try {
+        return (Resolve-ECWorkspaceLocalPath -Path '.opencode/context')
+    }
+    catch {
+        throw 'El directorio de memoria debe estar dentro del workspace.'
+    }
+}
+
+function Save-ECMemory {
+    param(
+        [string]$Topic = 'general',
+        [string]$Summary = '',
+        [string]$Decision = '',
+        [string]$Next = '',
+        [string[]]$Files = @(),
+        [object]$Config = (Get-ECConfig)
+    )
+
+    if ($Topic -notmatch '^[a-z0-9-]+$') {
+        throw 'Tema invalido: usa solo minusculas, numeros y guiones.'
+    }
+    if ([string]::IsNullOrWhiteSpace($Summary)) { $Summary = 'Sin resumen.' }
+    if ([string]::IsNullOrWhiteSpace($Decision)) { $Decision = 'Sin decision registrada.' }
+    if ([string]::IsNullOrWhiteSpace($Next)) { $Next = 'Sin proximo paso registrado.' }
+
+    $directory = Get-ECMemoryDirectory -Config $Config
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    }
+    $path = Join-Path $directory ($Topic + '-memory.json')
+    $modelId = [string](Get-ECRuntime 'ModelId')
+    if ([string]::IsNullOrWhiteSpace($modelId)) {
+        $modelId = if ($Config.provider.mode -ieq 'api' -and $Config.provider.apiModel) {
+            [string]$Config.provider.apiModel
+        }
+        else {
+            [string]$Config.provider.model
+        }
+    }
+
+    $item = [ordered]@{
+        schema    = 1
+        topic     = $Topic
+        date      = (Get-Date).ToString('s')
+        model     = $modelId
+        summary   = $Summary
+        decision  = $Decision
+        next      = $Next
+        files     = @($Files)
+    }
+    $json = ($item | ConvertTo-Json -Depth 5 -Compress) + "`n"
+    $temp = $path + '.tmp'
+
+    try {
+        [System.IO.File]::WriteAllText($temp, $json, (New-Object System.Text.UTF8Encoding($false)))
+        $parsed = Get-Content -LiteralPath $temp -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $parsed) { throw 'El JSON escrito no se pudo releer.' }
+        Move-Item -LiteralPath $temp -Destination $path -Force
+    }
+    catch {
+        try { if (Test-Path -LiteralPath $temp -PathType Leaf) { Remove-Item -LiteralPath $temp -Force } } catch { }
+        throw ('No se pudo guardar la memoria: ' + $_.Exception.Message)
+    }
+
+    $script:ECMemoryCacheWorkspace = $null
+    $script:ECMemoryCacheText = $null
+    return $path
+}
+
+function Get-ECMemoryContext {
+    param(
+        [int]$MaxEntries = 3,
+        [int]$MaxChars = 2000,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $root = Get-ECWorkspaceRoot
+    if ($script:ECMemoryCacheWorkspace -eq $root -and $script:ECMemoryCacheText -ne $null) {
+        return $script:ECMemoryCacheText
+    }
+
+    $result = ''
+    try {
+        $directory = Get-ECMemoryDirectory -Config $Config
+        if (Test-Path -LiteralPath $directory -PathType Container) {
+            $entries = New-Object System.Collections.ArrayList
+            foreach ($file in @(Get-ChildItem -LiteralPath $directory -Filter '*-memory.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                try {
+                    $item = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if (-not $item) { continue }
+                    if ([int]$item.schema -ne 1) { continue }
+                    $text = '[MEMORIA ' + [string]$item.date + ' | ' + [string]$item.topic + '] ' +
+                        [string]$item.summary + ' Decision: ' + [string]$item.decision + ' Proximo: ' + [string]$item.next
+                    [void]$entries.Add([pscustomobject]@{ Text = $text; Date = [string]$item.date })
+                }
+                catch { }
+            }
+
+            $selected = @($entries | Sort-Object Date -Descending | Select-Object -First $MaxEntries)
+            if ($selected.Count -gt 0) {
+                $candidate = (($selected | ForEach-Object { $_.Text }) -join "`n")
+                if ($candidate.Length -gt $MaxChars) { $candidate = $candidate.Substring(0, $MaxChars) }
+                $result = $candidate
+            }
+        }
+    }
+    catch { }
+
+    $script:ECMemoryCacheWorkspace = $root
+    $script:ECMemoryCacheText = $result
+    return $result
+}
+
+# ---------------------------------------------------------------------------
+# Verificacion (/verify)
+# ---------------------------------------------------------------------------
+
+function ConvertFrom-EcAnsiText {
+    param([string]$Text)
+
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    return [regex]::Replace($Text, "\x1B\[[0-?]*[ -/]*[@-~]", '')
+}
+
+function Get-ECJsonFileChecks {
+    param([object]$Config = (Get-ECConfig))
+
+    $rootPath = Get-ECRoot
+    $names = @('config/ec.config.json', 'config/agents.json', 'config/models.json', 'config/model-catalog.json')
+    $result = @()
+    foreach ($name in $names) {
+        $path = Join-Path $rootPath $name
+        $ok = $false
+        $error = ''
+        try {
+            $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+            [void]($raw | ConvertFrom-Json)
+            $ok = $true
+        }
+        catch {
+            $error = $_.Exception.Message
+        }
+        $result += [pscustomobject]@{ Name = $name; Ok = $ok; Error = $error }
+    }
+    return @($result)
+}
+
+function Get-ECTestSummary {
+    param([string]$Text)
+
+    $clean = ConvertFrom-EcAnsiText -Text $Text
+    $match = [regex]::Match($clean, 'Resultado:\s+(\d+)\s+PASS\s+/\s+(\d+)\s+FAIL')
+    if (-not $match.Success) { return $null }
+    return [pscustomobject]@{
+        Pass = [int]$match.Groups[1].Value
+        Fail = [int]$match.Groups[2].Value
+    }
+}
+
+function Invoke-ECProcessCapture {
+    param(
+        [string]$FilePath,
+        [string[]]$ArgumentList
+    )
+
+    $output = ''
+    $exitCode = 0
+    try {
+        $quoted = New-Object System.Collections.ArrayList
+        foreach ($argument in @($ArgumentList)) {
+            $text = [string]$argument
+            if ($text -match '\s' -or $text -match '"') {
+                $text = '"' + ($text -replace '"', '\"') + '"'
+            }
+            [void]$quoted.Add($text)
+        }
+
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $FilePath
+        $startInfo.Arguments = ($quoted -join ' ')
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        $startInfo.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+        $process = New-Object System.Diagnostics.Process
+        $process.StartInfo = $startInfo
+        [void]$process.Start()
+        $output = $process.StandardOutput.ReadToEnd()
+        $errorText = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $exitCode = $process.ExitCode
+        if (-not [string]::IsNullOrWhiteSpace($errorText)) { $output += "`n" + $errorText }
+    }
+    catch {
+        return [pscustomobject]@{
+            ExitCode = 1
+            Output = ('ERROR: ' + $_.Exception.Message)
+        }
+    }
+    return [pscustomobject]@{
+        ExitCode = $exitCode
+        Output = ConvertFrom-EcAnsiText -Text $output
+    }
+}
+
+function Invoke-ECVerify {
+    param(
+        [switch]$Quick,
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $jsonChecks = @(Get-ECJsonFileChecks -Config $Config)
+    $jsonFailed = @($jsonChecks | Where-Object { -not $_.Ok }).Count
+
+    $buildOk = $true
+    $buildExit = 0
+    $buildOutput = ''
+    if (-not $Quick) {
+        $rootPath = Get-ECRoot
+        $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('ec-verify-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $temp -Force | Out-Null
+        try {
+            $arguments = @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass',
+                '-File', (Join-Path $rootPath 'scripts/Build-Launcher.ps1'),
+                '-Output', (Join-Path $temp 'EC.exe'),
+                '-GuiOutput', (Join-Path $temp 'EC.GUI.exe'),
+                '-NoIcon'
+            )
+            $buildResult = Invoke-ECProcessCapture -FilePath 'powershell.exe' -ArgumentList $arguments
+            $buildOutput = [string]$buildResult.Output
+            $buildExit = [int]$buildResult.ExitCode
+            $buildOk = ($buildExit -eq 0)
+        }
+        finally {
+            try { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        }
+    }
+
+    $testExit = 0
+    $testOutput = ''
+    if (-not $Quick) {
+        $rootPath = Get-ECRoot
+        $arguments = @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', (Join-Path $rootPath 'tests/Run-Tests.ps1')
+        )
+        $testResult = Invoke-ECProcessCapture -FilePath 'powershell.exe' -ArgumentList $arguments
+        $testOutput = [string]$testResult.Output
+        $testExit = [int]$testResult.ExitCode
+    }
+    else {
+        $testOutput = 'quick: suite no ejecutada'
+    }
+
+    $summary = Get-ECTestSummary -Text $testOutput
+    return [pscustomobject]@{
+        JsonChecks = $jsonChecks
+        JsonFailed = $jsonFailed
+        BuildOk = $buildOk
+        BuildExit = $buildExit
+        BuildOutput = $buildOutput
+        TestOutput = $testOutput
+        TestExit = $testExit
+        Pass = if ($summary) { [int]$summary.Pass } else { 0 }
+        Fail = if ($summary) { [int]$summary.Fail } else { 0 }
+        Ok = ($jsonFailed -eq 0 -and $buildOk -and $testExit -eq 0)
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -1172,6 +1451,8 @@ function Invoke-ECSubagent {
 
 Export-ModuleMember -Function @(
     'Test-ECSimpleGlob', 'Resolve-ECWorkspaceLocalPath', 'Get-ECRelativeWorkspacePath',
+    'Get-ECMemoryDirectory', 'Save-ECMemory', 'Get-ECMemoryContext',
+    'ConvertFrom-EcAnsiText', 'Get-ECJsonFileChecks', 'Get-ECTestSummary', 'Invoke-ECProcessCapture', 'Invoke-ECVerify',
     'Read-ECMarkdownFrontmatter', 'Get-ECInstructionCandidateFiles', 'Get-ECProjectInstructions',
     'Get-ECCustomCommandDirectory', 'Get-ECCustomCommands', 'Split-ECCommandArguments', 'Expand-ECCommandTemplate',
     'Get-ECSkillDirectory', 'Get-ECSkills', 'Get-ECSkill',

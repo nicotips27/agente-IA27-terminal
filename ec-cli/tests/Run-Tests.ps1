@@ -1409,6 +1409,61 @@ Assert-Contains $knowledgeModuleSource 'Source         = $settings.source' 'El e
 Assert-Contains $replSource '$knowledgeStatus.Source' 'El estado del REPL muestra el origen de la ingesta'
 Assert-Contains $configSource '"cacheDir": "data/knowledge/cache"' 'La configuracion mantiene el cache local del corpus'
 
+# --- Flujo profesional: comandos declarativos, memoria y /verify -------------
+$flowRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('ec-flow-test-' + [guid]::NewGuid().ToString('N'))
+$flowCommands = Join-Path $flowRoot '.ec/commands'
+$flowMemory = Join-Path $flowRoot '.opencode/context'
+$previousWorkspace = Get-ECRuntime 'Workspace'
+try {
+    New-Item -ItemType Directory -Path $flowCommands -Force | Out-Null
+    New-Item -ItemType Directory -Path $flowMemory -Force | Out-Null
+    Set-ECRuntime @{ Workspace = $flowRoot }
+
+    $planCommand = @(
+        '---',
+        'description: Plan de trabajo sin modificar el workspace.',
+        'agent: plan',
+        '---',
+        'Objetivo: $ARGUMENTS'
+    ) -join "`n"
+    $reviewCommand = @(
+        '---',
+        'description: Revision solo lectura de los cambios actuales.',
+        'agent: code',
+        '---',
+        'Revisiona el workspace sin modificar archivos.'
+    ) -join "`n"
+    [System.IO.File]::WriteAllText((Join-Path $flowCommands 'plan.md'), $planCommand + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText((Join-Path $flowCommands 'review.md'), $reviewCommand + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
+    $flowCommandNames = @(Get-ECCustomCommands | ForEach-Object { $_.Name })
+    Assert-True ($flowCommandNames -contains '/plan') 'El comando declarativo /plan se descubre'
+    Assert-True ($flowCommandNames -contains '/review') 'El comando declarativo /review se descubre'
+    $planDefinition = @(Get-ECCustomCommands | Where-Object { $_.Name -eq '/plan' } | Select-Object -First 1)
+    Assert-True ([string]$planDefinition.Agent -eq 'plan') '/plan declara el agente plan'
+
+    $memoryPath = Save-ECMemory -Topic 'flujo-profesional' -Summary 'Resumen de prueba' -Decision 'Decision de prueba' -Next 'Proximo paso de prueba' -Files @('README.md')
+    Assert-True (Test-Path -LiteralPath $memoryPath -PathType Leaf) '/remember guarda el archivo de memoria'
+    $savedMemory = Get-Content -LiteralPath $memoryPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ([int]$savedMemory.schema -eq 1) 'La memoria usa schema 1'
+    Assert-True ([string]$savedMemory.topic -eq 'flujo-profesional') 'La memoria guarda el tema validado'
+    Assert-Throws { Save-ECMemory -Topic 'tema invalido' -Summary 'x' -Decision 'x' -Next 'x' } '/remember rechaza un tema con espacios'
+
+    [System.IO.File]::WriteAllText((Join-Path $flowMemory 'nvidia-auth-block.json'), ('{"Timestamp":"2026-12-13T00:00:00"}' + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $memoryContext = Get-ECMemoryContext -MaxEntries 3 -MaxChars 200
+    Assert-True ($memoryContext.Contains('[MEMORIA') -and $memoryContext.Contains('Decision de prueba')) 'El contexto de memoria se inyecta'
+    Assert-True (-not $memoryContext.Contains('nvidia-auth-block')) 'El cargador ignora archivos JSON que no son memoria'
+
+    $verifySummary = Get-ECTestSummary "`e[31mResultado: 573 PASS / 0 FAIL`e[0m"
+    Assert-True ($verifySummary -and [int]$verifySummary.Pass -eq 573 -and [int]$verifySummary.Fail -eq 0) '/verify parsea la suite quitando ANSI'
+    $verifyJson = Get-ECJsonFileChecks
+    Assert-True (@($verifyJson | Where-Object { -not $_.Ok }).Count -eq 0) '/verify valida los JSON del proyecto'
+}
+finally {
+    Set-ECRuntime @{ Workspace = $previousWorkspace }
+    Remove-Item -LiteralPath $flowRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # --- Automatizacion de pruebas de interfaz (EcProbe) -------------------------
 $ecprobeSource = Get-Content -LiteralPath (Join-Path $root '..\..\..\AppData\Local\Temp\opencode\ec-ws-harness\EcProbe.cs') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
 if ($ecprobeSource) {

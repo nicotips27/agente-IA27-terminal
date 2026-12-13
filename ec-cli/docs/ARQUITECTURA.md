@@ -664,6 +664,9 @@ el contrato del bridge sigue siendo texto sobre JSON.
   y globs en `config/ec.config.json → instructions`.
 - **Comando reutilizable**: crear `.ec/commands/<nombre>.md` con frontmatter y plantilla; se expone
   como `/<nombre>` sin recompilar.
+- **Flujo profesional preconfigurado**: `.ec/commands/plan.md` (agente `plan`) y
+  `.ec/commands/review.md` (agente `code`, solo lectura) ya vienen en el workspace. Se complementan
+  con `/remember` para memoria entre sesiones y `/verify` para validar el proyecto.
 - **Skill reutilizable**: crear `.ec/skills/<id>/SKILL.md` (o `.ec/skills/<id>.md`); el modelo lo
   carga bajo demanda con `load_skill`.
 - **Política de permisos**: agregar reglas ordenadas en `config/ec.config.json → permissions.rules`;
@@ -705,8 +708,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **408 PASS / 0 FAIL**. La compilación de ambos ejecutables también
+La suite actual fue verificada con **584 PASS / 0 FAIL**. La compilación de ambos ejecutables también
 fue verificada usando salidas temporales y `-NoIcon` para no escribir artefactos en el repositorio.
+
+### Memoria y verificación del flujo
+
+- `/remember [tema] [texto]` guarda `<workspace>/.opencode/context/<tema>-memory.json` de forma
+  atómica: `.tmp`, validación con `ConvertFrom-Json` y `Move-Item -Force`. Solo acepta temas
+  `^[a-z0-9-]+$`.
+- `Get-ECMemoryContext` carga como máximo tres entradas `*-memory.json`, ordenadas por `date`, con
+  tope de 2000 caracteres, y **concatena el resultado en el system prompt**. Los mensajes `system`
+  sobreviven a la compactación; por eso la memoria no se inyecta como mensaje `user`.
+- `/verify` recorre los JSON de configuración, compila `Build-Launcher.ps1` a un directorio temporal
+  con `-NoIcon` y ejecuta la suite en un proceso separado. Limpia secuencias ANSI antes de parsear
+  `Resultado: N PASS / M FAIL`, para no depender del color de la consola.
 
 ## Automatización de pruebas de interfaz (EcProbe / ecprobe.exe)
 

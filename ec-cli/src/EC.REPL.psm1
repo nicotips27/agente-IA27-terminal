@@ -916,6 +916,69 @@ function Invoke-ECSlashCommand {
                 Write-ECColor ("  {0,3}  {1}" -f $index, $item) $config.theme.muted
             }
         }
+        'remember' {
+            $topic = 'general'
+            $summary = 'Registro manual desde /remember.'
+            if (-not [string]::IsNullOrWhiteSpace($argument)) {
+                $parts = @($argument -split '\s+', 2)
+                if ($parts.Count -ge 2 -and $parts[0] -match '^[a-z0-9-]+$') {
+                    $topic = $parts[0]
+                    $summary = $parts[1].Trim()
+                }
+                elseif ($argument -match '^[a-z0-9-]+$') {
+                    $topic = $argument
+                }
+                else {
+                    $summary = $argument.Trim()
+                }
+            }
+            try {
+                $path = Save-ECMemory -Topic $topic -Summary $summary -Decision 'Registro desde /remember' -Next 'Retomar en la proxima sesion' -Config $config
+                Write-ECColor ("OK: memoria guardada en {0}" -f (Get-ECRelativeWorkspacePath -Path $path)) $config.theme.secondary
+            }
+            catch {
+                Write-ECColor ("ERROR: {0}" -f $_.Exception.Message) $config.theme.error
+            }
+        }
+        'verify' {
+            $quick = ($argument -ieq 'quick')
+            $result = Invoke-ECVerify -Quick:$quick -Config $config
+            $failures = @()
+            foreach ($check in $result.JsonChecks) {
+                if ($check.Ok) {
+                    Write-ECColor ("  OK    {0}" -f $check.Name) $config.theme.secondary
+                }
+                else {
+                    $failures += $check.Name
+                    Write-ECColor ("  FAIL  {0}: {1}" -f $check.Name, $check.Error) $config.theme.error
+                }
+            }
+            if (-not $quick) {
+                if ($result.BuildOk) {
+                    Write-ECColor '  OK    build de launchers en directorio temporal' $config.theme.secondary
+                }
+                else {
+                    $failures += 'build'
+                    Write-ECColor ("  FAIL  build (exit {0})" -f $result.BuildExit) $config.theme.error
+                    if ($result.BuildOutput) { Write-ECColor ($result.BuildOutput -split "`n" | Select-Object -Last 8 | ForEach-Object { "        " + $_ }) $config.theme.muted }
+                }
+            }
+            if (-not $quick) {
+                if ($result.TestExit -eq 0) {
+                    Write-ECColor ("  OK    suite: {0} PASS / {1} FAIL" -f $result.Pass, $result.Fail) $config.theme.secondary
+                }
+                else {
+                    $failures += 'suite'
+                    Write-ECColor ("  FAIL  suite: {0} PASS / {1} FAIL" -f $result.Pass, $result.Fail) $config.theme.error
+                }
+            }
+            if ($result.Ok) {
+                Write-ECColor 'Resultado: verificacion OK' $config.theme.secondary
+            }
+            else {
+                Write-ECColor ("Resultado: {0} FAIL" -f ($failures.Count)) $config.theme.error
+            }
+        }
         { $_ -in @('exit', 'quit') } {
             return 'exit'
         }
