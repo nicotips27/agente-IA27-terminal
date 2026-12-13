@@ -74,6 +74,19 @@ namespace Estalingrado.EcCli
         public int length;
     }
 
+    internal sealed class EcOpenWorkspace
+    {
+        public string path;
+        public string lastUsed;
+    }
+
+    internal sealed class EcUiStateFile
+    {
+        public int version;
+        public EcOpenWorkspace[] openWorkspaces;
+        public string activeWorkspace;
+    }
+
     internal static class Program
     {
         [STAThread]
@@ -128,6 +141,8 @@ namespace Estalingrado.EcCli
         private readonly object pipeWriteLock = new object();
 
         private FlowLayoutPanel navBar;
+        private FlowLayoutPanel projectsHost;
+        private readonly List<EcSidebarButton> workspaceButtons = new List<EcSidebarButton>();
         private TableLayoutPanel contentLayout;
         private TableLayoutPanel sidebarLayout;
         private TableLayoutPanel mainLayout;
@@ -471,6 +486,17 @@ namespace Estalingrado.EcCli
                 "Abre el selector de modelos (Ctrl+3 o Ctrl+K)");
             AddToolbarButton("Agente", delegate { ShowAgentPicker(); }, "Ctrl+4", EcGlyphKind.User,
                 "Abre el selector de agentes (Ctrl+4)");
+
+            AddSidebarSection("PROYECTOS");
+            projectsHost = new FlowLayoutPanel();
+            projectsHost.FlowDirection = FlowDirection.TopDown;
+            projectsHost.WrapContents = false;
+            projectsHost.AutoSize = false;
+            projectsHost.Dock = DockStyle.Top;
+            projectsHost.Margin = new Padding(10, 0, 4, 2);
+            projectsHost.Padding = new Padding(0);
+            projectsHost.BackColor = EcTheme.Sidebar;
+            navBar.Controls.Add(projectsHost);
 
             AddSidebarSection("RECURSOS");
             ContextMenuStrip networkMenu = CreateContextMenu();
@@ -873,6 +899,7 @@ namespace Estalingrado.EcCli
             SetBusy(true);
             UpdateInputCounter(inputBox, EventArgs.Empty);
             ApplyResponsiveLayout();
+            RefreshProjectList();
             Resize += delegate { ApplyResponsiveLayout(); };
         }
 
@@ -949,6 +976,7 @@ namespace Estalingrado.EcCli
                 button.Compact = sidebarCollapsed;
                 button.Size = sidebarCollapsed ? new Size(44, 38) : new Size(184, 34);
             }
+            RefreshProjectList();
             ApplyResponsiveLayout();
         }
 
@@ -993,6 +1021,66 @@ namespace Estalingrado.EcCli
             section.BackColor = EcTheme.Sidebar;
             navBar.Controls.Add(section);
             navSections.Add(section);
+        }
+
+        private List<EcOpenWorkspace> ReadOpenWorkspaces()
+        {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "ui-state.json");
+            try
+            {
+                if (!File.Exists(path)) { return new List<EcOpenWorkspace>(); }
+                string json = File.ReadAllText(path, new UTF8Encoding(false));
+                EcUiStateFile state = serializer.Deserialize<EcUiStateFile>(json);
+                if (state == null || state.openWorkspaces == null) { return new List<EcOpenWorkspace>(); }
+                return new List<EcOpenWorkspace>(state.openWorkspaces);
+            }
+            catch
+            {
+                return new List<EcOpenWorkspace>();
+            }
+        }
+
+        private void RefreshProjectList()
+        {
+            if (projectsHost == null) { return; }
+            foreach (EcSidebarButton button in workspaceButtons) { projectsHost.Controls.Remove(button); }
+            workspaceButtons.Clear();
+
+            int height = 0;
+            foreach (EcOpenWorkspace project in ReadOpenWorkspaces())
+            {
+                if (project == null || String.IsNullOrEmpty(project.path)) { continue; }
+                string target = project.path;
+                EcSidebarButton button = new EcSidebarButton(LeafName(target));
+                button.Glyph = EcGlyphKind.Folder;
+                button.Hint = "";
+                button.Compact = sidebarCollapsed;
+                button.Size = sidebarCollapsed ? new Size(44, 38) : new Size(176, 34);
+                button.Selected = String.Equals(target, activeWorkspace, StringComparison.OrdinalIgnoreCase);
+                button.Click += delegate { QueueCommand("/workspace switch " + target); };
+                uiToolTip.SetToolTip(button, target);
+                projectsHost.Controls.Add(button);
+                workspaceButtons.Add(button);
+                height += button.Height + button.Margin.Vertical + 2;
+            }
+            projectsHost.Height = Math.Max(4, height + 4);
+        }
+
+        private void CycleProject()
+        {
+            List<EcOpenWorkspace> projects = ReadOpenWorkspaces();
+            if (projects.Count < 2) { return; }
+            int index = 0;
+            for (int i = 0; i < projects.Count; i++)
+            {
+                if (String.Equals(projects[i].path, activeWorkspace, StringComparison.OrdinalIgnoreCase))
+                {
+                    index = i;
+                    break;
+                }
+            }
+            int next = (index + 1) % projects.Count;
+            QueueCommand("/workspace switch " + projects[next].path);
         }
 
         private void AttachTitleBarInteraction(Control control)
@@ -1256,6 +1344,7 @@ namespace Estalingrado.EcCli
                     }
                     lastModel = evt.model;
                     activeWorkspace = String.IsNullOrEmpty(evt.workspace) ? "-" : evt.workspace;
+                    RefreshProjectList();
                     activeWeb = String.IsNullOrEmpty(evt.web) ? "-" : evt.web;
                     activeNetwork = String.IsNullOrEmpty(evt.network) ? "-" : evt.network;
                     networkLabel.ForeColor = String.Equals(evt.web, "ON", StringComparison.OrdinalIgnoreCase)
@@ -1512,6 +1601,7 @@ namespace Estalingrado.EcCli
                 case Keys.D3: InvokeEcNavigationShortcut("Modelos"); break;
                 case Keys.D4: InvokeEcNavigationShortcut("Agente"); break;
                 case Keys.B: ToggleSidebar(); break;
+                case Keys.Tab: CycleProject(); break;
                 case Keys.L:
                     if (!busy) { QueueCommand("/clear"); }
                     break;
@@ -3016,6 +3106,7 @@ namespace Estalingrado.EcCli
                 "Ctrl+2  workspace" + Environment.NewLine +
                 "Ctrl+3  modelos" + Environment.NewLine +
                 "Ctrl+4  agente" + Environment.NewLine +
+                "Ctrl+Tab proyecto siguiente" + Environment.NewLine +
                 "Ctrl+K  cambiar de modelo" + Environment.NewLine +
                 "Ctrl+P  paleta de comandos" + Environment.NewLine +
                 "Ctrl+L  limpiar consola" + Environment.NewLine +

@@ -1,4 +1,4 @@
-﻿# EC CLI — agente local de código y seguridad
+# EC CLI — agente local de código y seguridad
 
 EC CLI es un agente para Windows escrito en PowerShell, inspirado en la experiencia de
 [OpenCode](https://github.com/anomalyco/opencode): agentes, cambio de modelo, herramientas,
@@ -533,8 +533,11 @@ ejemplos *few-shot* que guían al modelo en cada turno:
 Ejemplos:
 
 ```text
-/workspace                         abre el selector de ruta de trabajo
-/workspace C:\proyectos\mi-app     cambia la ruta directamente
+/workspace                         abre o cambia de proyecto activo
+/workspace open C:\proyectos\app   abre un proyecto y lo agrega a la lista
+/workspace list                    lista los proyectos abiertos (* = activo)
+/workspace next                    cambia al proyecto siguiente
+/workspace close C:\proyectos\app  cierra un proyecto y guarda su conversacion
 /models                            abre el selector de modelos
 /models list                       solo lista los modelos instalados
 /model local/mi-modelo             cambia directamente por provider/model
@@ -563,6 +566,8 @@ Ejemplos:
 
 Atajo directo: `/scan 192.168.1.1 quick` cambia al agente `scan` y lanza el perfil rápido.
 `/router` hace lo mismo con el agente de auditoría de router, que no crackea claves WiFi.
+`Ctrl+Tab` cambia al siguiente proyecto abierto; los proyectos también aparecen en la barra lateral.
+Cada proyecto conserva su propia conversación: al cambiar, se guarda la actual y se restaura la del destino.
 
 ## 8. Extensibilidad, permisos finos, contexto y snapshots
 

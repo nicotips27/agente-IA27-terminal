@@ -1464,6 +1464,53 @@ finally {
     Remove-Item -LiteralPath $flowRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# --- Varios proyectos abiertos ----------------------------------------------
+$multiRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('ec-multi-test-' + [guid]::NewGuid().ToString('N'))
+$projectA = Join-Path $multiRoot 'proyecto-a'
+$projectB = Join-Path $multiRoot 'proyecto-b'
+$multiSessions = Join-Path $multiRoot 'sessions'
+$multiState = Join-Path $multiRoot 'ui-state.json'
+$multiConfigPath = Join-Path $multiRoot 'ec.config.json'
+$previousConfigPath = Get-ECRuntime 'ConfigPath'
+$previousUiStatePath = Get-ECRuntime 'UiStatePath'
+$previousWorkspace = Get-ECRuntime 'Workspace'
+try {
+    New-Item -ItemType Directory -Path $projectA -Force | Out-Null
+    New-Item -ItemType Directory -Path $projectB -Force | Out-Null
+    New-Item -ItemType Directory -Path $multiSessions -Force | Out-Null
+    $multiConfig = Get-ECConfig
+    $multiConfig.security.sessionDir = 'sessions'
+    $multiConfig.security.auditLog = 'audit.log'
+    $multiConfig | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $multiConfigPath -Encoding UTF8
+    Set-ECRuntime @{ ConfigPath = $multiConfigPath; UiStatePath = $multiState; Workspace = $projectA }
+
+    Assert-True (@(Get-ECOpenWorkspaces).Count -eq 0) 'No hay proyectos abiertos al iniciar'
+    [void](Add-ECOpenWorkspace -Path $projectA)
+    [void](Add-ECOpenWorkspace -Path $projectB)
+    $open = @(Get-ECOpenWorkspaces)
+    Assert-True ($open.Count -eq 2) 'Se pueden abrir varios proyectos'
+    $state = Get-ECUiState
+    Assert-True ([string]$state.activeWorkspace -ieq $projectB) 'El ultimo proyecto abierto queda activo'
+
+    $sessionMessages = @(
+        (New-ECMessage 'system' 'Sistema de prueba'),
+        (New-ECMessage 'user' 'Conversacion del proyecto B')
+    )
+    $sessionPath = Save-ECWorkspaceSession -Messages $sessionMessages -Agent 'code' -Model 'minimax/minimax-m3.1-flash' -Workspace $projectB
+    Assert-True (Test-Path -LiteralPath $sessionPath -PathType Leaf) 'La conversacion se guarda por proyecto'
+    $loadedSession = Load-ECWorkspaceSession -Workspace $projectB
+    Assert-True ($loadedSession -and @($loadedSession.messages).Count -eq 2) 'La conversacion del proyecto se restaura'
+    Assert-True ([string]$loadedSession.agent -eq 'code') 'El agente se conserva por proyecto'
+
+    $nextActive = Remove-ECOpenWorkspace -Path $projectB
+    Assert-True (@(Get-ECOpenWorkspaces).Count -eq 1) 'Se puede cerrar un proyecto'
+    Assert-True ([string]$nextActive -ieq $projectA) 'Al cerrar el activo se elige otro proyecto abierto'
+}
+finally {
+    Set-ECRuntime @{ ConfigPath = $previousConfigPath; UiStatePath = $previousUiStatePath; Workspace = $previousWorkspace }
+    Remove-Item -LiteralPath $multiRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # --- Automatizacion de pruebas de interfaz (EcProbe) -------------------------
 $ecprobeSource = Get-Content -LiteralPath (Join-Path $root '..\..\..\AppData\Local\Temp\opencode\ec-ws-harness\EcProbe.cs') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
 if ($ecprobeSource) {

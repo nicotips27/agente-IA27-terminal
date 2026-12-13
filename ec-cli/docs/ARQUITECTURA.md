@@ -1,4 +1,4 @@
-﻿# Arquitectura de EC CLI
+# Arquitectura de EC CLI
 
 ## Visión general
 
@@ -708,7 +708,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **584 PASS / 0 FAIL**. La compilación de ambos ejecutables también
+La suite actual fue verificada con **592 PASS / 0 FAIL**. La compilación de ambos ejecutables también
 fue verificada usando salidas temporales y `-NoIcon` para no escribir artefactos en el repositorio.
 
 ### Memoria y verificación del flujo
@@ -722,6 +722,19 @@ fue verificada usando salidas temporales y `-NoIcon` para no escribir artefactos
 - `/verify` recorre los JSON de configuración, compila `Build-Launcher.ps1` a un directorio temporal
   con `-NoIcon` y ejecuta la suite en un proceso separado. Limpia secuencias ANSI antes de parsear
   `Resultado: N PASS / M FAIL`, para no depender del color de la consola.
+
+### Varios proyectos abiertos
+
+`data/ui-state.json` incorpora `openWorkspaces` y `activeWorkspace` (máximo 8 proyectos). Cada
+proyecto tiene una sesión propia en `security.sessionDir`, con nombre derivado del SHA256 de su ruta
+(`ws-<hash>`), para que la conversación no se mezcle al cambiar de carpeta.
+
+- `/workspace open <ruta>`, `/workspace list`, `/workspace next`, `/workspace prev` y
+  `/workspace close [ruta]` gestionan la lista; `/workspace <ruta>` abre o cambia al instante.
+- Al cambiar de proyecto se guarda la conversación actual y se restaura la del destino, incluido su
+  agente. El mensaje `system` se reconstruye siempre con el workspace activo.
+- La GUI lee directamente `data/ui-state.json` y muestra la sección **PROYECTOS** en la barra
+  lateral. `Ctrl+Tab` cambia al proyecto siguiente.
 
 ## Automatización de pruebas de interfaz (EcProbe / ecprobe.exe)
 

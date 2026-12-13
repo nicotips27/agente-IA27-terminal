@@ -22,6 +22,8 @@ function Get-ECUiState {
         recentWorkspaces = @()
         recentModels     = @()
         favoriteModels   = @()
+        openWorkspaces   = @()
+        activeWorkspace  = ''
     }
 
     $path = Get-ECUiStatePath
@@ -33,6 +35,8 @@ function Get-ECUiState {
         if ($loaded.recentWorkspaces) { $state.recentWorkspaces = @($loaded.recentWorkspaces) }
         if ($loaded.recentModels) { $state.recentModels = @($loaded.recentModels) }
         if ($loaded.favoriteModels) { $state.favoriteModels = @($loaded.favoriteModels) }
+        if ($loaded.openWorkspaces) { $state.openWorkspaces = @($loaded.openWorkspaces) }
+        if ($loaded.activeWorkspace) { $state.activeWorkspace = [string]$loaded.activeWorkspace }
     }
     catch { }
     return $state
@@ -109,6 +113,143 @@ function Add-ECRecentWorkspace {
 
 function Get-ECRecentWorkspaces {
     return @((Get-ECUiState).recentWorkspaces)
+}
+
+function Get-ECOpenWorkspaces {
+    param([object]$Config = (Get-ECConfig))
+
+    $state = Get-ECUiState
+    $items = @()
+    foreach ($entry in @($state.openWorkspaces)) {
+        $path = [string]$entry.path
+        if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
+        $items += [pscustomobject]@{
+            path     = $path
+            lastUsed = [string]$entry.lastUsed
+        }
+    }
+    $active = [string]$state.activeWorkspace
+    if ($active -and -not @($items | Where-Object { $_.path -ieq $active }).Count) {
+        if (Test-Path -LiteralPath $active -PathType Container) {
+            $items += [pscustomobject]@{ path = $active; lastUsed = (Get-Date).ToString('o') }
+        }
+    }
+    return @($items)
+}
+
+function Add-ECOpenWorkspace {
+    param(
+        [string]$Path,
+        [int]$Limit = 8
+    )
+
+    $full = Resolve-ECWorkspacePath -Path $Path
+    if (-not (Test-Path -LiteralPath $full -PathType Container)) {
+        throw "El proyecto no existe o no es un directorio: $full"
+    }
+    $state = Get-ECUiState
+    $existing = @($state.openWorkspaces | Where-Object { [string]$_.path -ine $full })
+    $entry = [pscustomobject]@{ path = $full; lastUsed = (Get-Date).ToString('o') }
+    $state.openWorkspaces = @((@($entry) + $existing) | Select-Object -First $Limit)
+    $state.activeWorkspace = $full
+    Save-ECUiState -State $state | Out-Null
+    Add-ECRecentWorkspace -Path $full | Out-Null
+    return $full
+}
+
+function Remove-ECOpenWorkspace {
+    param([string]$Path)
+
+    $full = Resolve-ECWorkspacePath -Path $Path
+    $state = Get-ECUiState
+    $state.openWorkspaces = @(@($state.openWorkspaces) | Where-Object { [string]$_.path -ine $full })
+    if ([string]$state.activeWorkspace -ieq $full) {
+        $state.activeWorkspace = ''
+        if (@($state.openWorkspaces).Count -gt 0) {
+            $state.activeWorkspace = [string](@($state.openWorkspaces) | Select-Object -First 1).path
+        }
+    }
+    Save-ECUiState -State $state | Out-Null
+    return $state.activeWorkspace
+}
+
+function Set-ECOpenWorkspaceActive {
+    param([string]$Path)
+
+    $full = Resolve-ECWorkspacePath -Path $Path
+    $state = Get-ECUiState
+    $state.activeWorkspace = $full
+    $updated = @()
+    foreach ($entry in @($state.openWorkspaces)) {
+        if ([string]$entry.path -ieq $full) {
+            $updated += [pscustomobject]@{ path = $full; lastUsed = (Get-Date).ToString('o') }
+        }
+        else {
+            $updated += $entry
+        }
+    }
+    $state.openWorkspaces = @($updated)
+    Save-ECUiState -State $state | Out-Null
+    return $full
+}
+
+function Get-ECWorkspaceSessionName {
+    param([string]$Path)
+
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Path.ToLowerInvariant())
+        $hash = [System.BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').Substring(0, 12).ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+    }
+    return ('ws-' + $hash)
+}
+
+function Save-ECWorkspaceSession {
+    param(
+        [object[]]$Messages,
+        [string]$Agent = 'system',
+        [string]$Model = '',
+        [string]$Workspace = ''
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Workspace)) { $Workspace = Get-ECWorkspaceRoot }
+    $name = Get-ECWorkspaceSessionName -Path $Workspace
+    return (Save-ECSession -Name $name -Messages $Messages -Agent $Agent -Workspace $Workspace -Model $Model)
+}
+
+function Load-ECWorkspaceSession {
+    param(
+        [string]$Workspace = (Get-ECWorkspaceRoot),
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $name = Get-ECWorkspaceSessionName -Path $Workspace
+    $dir = Get-ECSessionDir
+    $path = Join-Path $dir ($name + '.json')
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    try {
+        $loaded = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $messages = @($loaded.messages)
+        if ($messages.Count -eq 0) { return $null }
+        $system = @($messages | Where-Object { $_.role -eq 'system' })
+        if ($system.Count -eq 0) {
+            $systemMessage = New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name ([string]$loaded.agent) -Config $Config)
+            $messages = @(@($systemMessage) + @($messages))
+        }
+        return [pscustomobject]@{
+            messages = @($messages)
+            agent    = [string]$loaded.agent
+            model    = [string]$loaded.model
+            path     = $path
+        }
+    }
+    catch {
+        return $null
+    }
 }
 
 function Add-ECRecentModel {
@@ -747,6 +888,8 @@ function Show-ECContextBar {
 Export-ModuleMember -Function @(
     'Get-ECUiStatePath', 'Get-ECUiState', 'Save-ECUiState',
     'Resolve-ECWorkspacePath', 'Set-ECWorkspace', 'Add-ECRecentWorkspace', 'Get-ECRecentWorkspaces',
+    'Get-ECOpenWorkspaces', 'Add-ECOpenWorkspace', 'Remove-ECOpenWorkspace', 'Set-ECOpenWorkspaceActive',
+    'Get-ECWorkspaceSessionName', 'Save-ECWorkspaceSession', 'Load-ECWorkspaceSession',
     'Add-ECRecentModel', 'Toggle-ECFavoriteModel',
     'Get-ECModelCatalog', 'Get-ECActiveModel', 'Resolve-ECModelSelection',
     'Get-ECModelOptions', 'Set-ECActiveModel',

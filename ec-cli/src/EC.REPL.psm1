@@ -458,6 +458,47 @@ function Register-ECConsoleShortcuts {
     }
 }
 
+function Set-ECActiveProjectWorkspace {
+    param(
+        [string]$Path,
+        [hashtable]$Context
+    )
+
+    $previous = Get-ECWorkspaceRoot
+    if (-not [string]::IsNullOrWhiteSpace($previous)) {
+        $modelId = [string](Get-ECRuntime 'ModelId')
+        try {
+            Save-ECWorkspaceSession -Messages @($Context.Messages.ToArray()) -Agent ([string]$Context.Agent) -Model $modelId -Workspace $previous | Out-Null
+        }
+        catch { }
+    }
+
+    $workspace = Set-ECWorkspace -Path $Path
+    Add-ECOpenWorkspace -Path $workspace | Out-Null
+    Set-ECOpenWorkspaceActive -Path $workspace | Out-Null
+
+    $loaded = Load-ECWorkspaceSession -Workspace $workspace -Config $Context.Config
+    if ($loaded) {
+        $messages = New-Object System.Collections.ArrayList
+        foreach ($item in @($loaded.messages)) { [void]$messages.Add($item) }
+        $Context.Messages = $messages
+        if (-not [string]::IsNullOrWhiteSpace([string]$loaded.agent)) {
+            $candidate = Get-ECAgent -Name ([string]$loaded.agent)
+            if ($candidate -and (Test-ECAgentSelectable -AgentName ([string]$candidate.name))) {
+                $Context.Agent = [string]$candidate.name
+                Set-ECRuntime @{ Agent = $Context.Agent }
+            }
+        }
+        $Context.Messages[0] = New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $Context.Agent -Config $Context.Config)
+    }
+    else {
+        $messages = New-Object System.Collections.ArrayList
+        [void]$messages.Add((New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $Context.Agent -Config $Context.Config)))
+        $Context.Messages = $messages
+    }
+    return $workspace
+}
+
 function Invoke-ECSlashCommand {
     param([string]$Line, [hashtable]$Context)
 
@@ -599,21 +640,68 @@ function Invoke-ECSlashCommand {
         }
         { $_ -in @('workspace', 'path', 'workdir') } {
             if ($argument -ieq 'list') {
+                $openList = @(Get-ECOpenWorkspaces -Config $config)
+                if ($openList.Count -eq 0) {
+                    Write-ECColor 'No hay proyectos abiertos. Usa /workspace open <ruta>.' $config.theme.muted
+                }
+                else {
+                    $activePath = Get-ECWorkspaceRoot
+                    foreach ($entry in $openList) {
+                        $marker = if ([string]$entry.path -ieq $activePath) { '*' } else { ' ' }
+                        Write-ECColor (" {0} {1}" -f $marker, $entry.path) $config.theme.secondary
+                    }
+                }
                 Show-ECWorkspaceList -Config $config
                 break
             }
 
             try {
-                if ($argument) {
-                    $workspace = Set-ECWorkspace -Path $argument
+                $action = ''
+                $target = $argument
+                $parts = @($argument -split '\s+', 2)
+                if ($parts.Count -ge 2 -and @('open', 'close', 'switch') -contains $parts[0].ToLowerInvariant()) {
+                    $action = $parts[0].ToLowerInvariant()
+                    $target = $parts[1].Trim()
                 }
-                else {
-                    $workspace = Select-ECWorkspaceInteractive
-                    if (-not $workspace) { break }
+                elseif (@('open', 'close', 'switch', 'next', 'prev') -contains $argument.ToLowerInvariant()) {
+                    $action = $argument.ToLowerInvariant()
+                    $target = ''
                 }
-                $Context.Messages[0] = New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $Context.Agent -Config $config)
-                Write-ECColor ("Ruta de trabajo: {0}" -f $workspace) $config.theme.secondary
-                Write-ECColor 'La sesion se conserva; usa /clear para quitar el contexto anterior.' $config.theme.muted
+
+                if ($action -eq 'close') {
+                    if (-not $target) { $target = Get-ECWorkspaceRoot }
+                    $nextPath = Remove-ECOpenWorkspace -Path $target
+                    Write-ECColor ("Proyecto cerrado: {0}" -f $target) $config.theme.secondary
+                    if ($nextPath -and $nextPath -ine $target) {
+                        [void](Set-ECActiveProjectWorkspace -Path $nextPath -Context $Context)
+                        Write-ECColor ("Proyecto activo: {0}" -f $nextPath) $config.theme.secondary
+                    }
+                    Show-ECStatusPanel -Config $config
+                    break
+                }
+
+                if ($action -eq 'next' -or $action -eq 'prev') {
+                    $openList = @(Get-ECOpenWorkspaces -Config $config)
+                    if ($openList.Count -lt 2) { Write-ECColor 'Solo hay un proyecto abierto.' $config.theme.muted; break }
+                    $activePath = Get-ECWorkspaceRoot
+                    $index = 0
+                    for ($i = 0; $i -lt $openList.Count; $i++) {
+                        if ([string]$openList[$i].path -ieq $activePath) { $index = $i; break }
+                    }
+                    $index = if ($action -eq 'next') { ($index + 1) % $openList.Count } else { ($index - 1 + $openList.Count) % $openList.Count }
+                    $target = [string]$openList[$index].path
+                }
+
+                if (-not $target) {
+                    $target = Select-ECWorkspaceInteractive
+                    if (-not $target) { break }
+                }
+
+                $workspace = Set-ECActiveProjectWorkspace -Path $target -Context $Context
+                Write-ECColor ("Proyecto activo: {0}" -f $workspace) $config.theme.secondary
+                if (@(Get-ECOpenWorkspaces -Config $config).Count -gt 1) {
+                    Write-ECColor 'Usa /workspace next, /workspace prev o Ctrl+Tab para cambiar de proyecto.' $config.theme.muted
+                }
                 Show-ECStatusPanel -Config $config
             }
             catch {
@@ -1203,7 +1291,7 @@ Export-ModuleMember -Function @(
     'Show-ECBanner', 'Show-ECStatusPanel', 'Get-ECIr3c5Art', 'Get-ECStatusModelLabel',
     'Get-ECActionsFromText', 'Invoke-ECAgentTurn',
     'Show-ECModelList', 'Show-ECWorkspaceList', 'Invoke-ECModelSelection',
-    'Publish-ECGuiState', 'Invoke-ECSlashCommand', 'Start-ECRepl',
+    'Publish-ECGuiState', 'Set-ECActiveProjectWorkspace', 'Invoke-ECSlashCommand', 'Start-ECRepl',
     'Show-ECHelp', 'Show-ECCommandPalette', 'Get-ECSelectableAgentNames',
     'Set-ECConsoleAgent', 'Invoke-ECNextSelectableAgent', 'Register-ECConsoleShortcuts',
     'Get-ECConsoleContext'
