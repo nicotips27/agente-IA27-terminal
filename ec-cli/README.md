@@ -216,6 +216,14 @@ de scroll que producía un repintado por cada token.
 
 **Novedades de interfaz:**
 - **Chrome y navegación macOS**: los tres controles de ventana son funcionales; la barra lateral agrupa conversación, workspace, modelos, agentes, recursos y soporte. Incluye iconos vectoriales, indicadores de atajo y tooltips; los botones admiten clic, foco y `Enter`/`Espacio`.
+- **Franja de pestañas**: cada conversación vive en una pestaña dibujada a medida (activa con acento
+  azul, cierre con la `X`, foco por teclado y `Delete`). El chip de cabecera muestra el proveedor real
+  en uso (`OPENROUTER`, `LOCAL`, etc.) y la barra de estado muestra el nombre legible del modelo sin
+  truncarlo por la izquierda.
+- **Modo oscuro completo**: las barras de scroll nativas de la terminal y del composer se tiñen de
+  oscuro, el campo de entrada tiene esquinas redondeadas, los estados (`EN ESPERA`, `COPIADO`,
+  `EXPORTADO`) son chips compactos y la terminal vacía explica que está lista en vez de mostrar un
+  hueco negro.
 - **Paleta de comandos**: `Ctrl+P` abre un buscador modal con comandos agrupados por categoría, filtrado instantáneo y navegación con flechas, `Enter` y `Esc`.
 - **Ventana de ayuda**: el botón **Ayuda** y `Ctrl+/` abren una ventana modal en lugar de escribir en la consola. Lista atajos, comandos y herramientas con texto seleccionable y copiable (`Ctrl+C`, `Ctrl+A`, menú contextual), botones **Copiar todo** y **Copiar selección**, filtro instantáneo y doble clic (o botón **Insertar**) para dejar el comando elegido en el campo de entrada, listo para ejecutarlo.
 - **Avisos de sonido heredados de IA27 Terminal**: la GUI reproduce los dos WAV originales de `notificacion/` al terminar una respuesta, cuando pide un permiso o entrada, y ante errores del worker. La reproducción es asíncrona y no bloquea el streaming. El botón **Configuración** de la barra lateral abre una ventana modal con el control de sonido (también `Ctrl+M` alterna el sonido desde cualquier parte).

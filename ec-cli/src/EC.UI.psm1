@@ -576,7 +576,7 @@ function Get-ECModelCatalog {
                 Tools        = $model.Tools
                 Input        = @('text')
                 Output       = @('text')
-                Current      = ($currentApi -ieq $id)
+                Current      = ($currentApi -ieq $id -or $currentApi -ieq [string]$model.Id)
                 Favorite     = (@($favoriteIds | Where-Object { [string]$_ -ieq $id }).Count -gt 0)
                 Recent       = (@($recentIds | Where-Object { [string]$_ -ieq $id }).Count -gt 0)
             }
@@ -598,7 +598,13 @@ function Get-ECActiveModel {
     if ($Config.provider.mode -and [string]$Config.provider.mode -ieq 'api') {
         $apiId = [string]$Config.provider.apiModel
         if (-not [string]::IsNullOrWhiteSpace($apiId)) {
-            $apiMatch = @($Catalog | Where-Object { $_.Kind -eq 'api' -and $_.Id -ieq $apiId })
+            # La configuracion puede guardar el id corto (modelo) o el completo (provider/model).
+            $apiMatch = @($Catalog | Where-Object {
+                    $_.Kind -eq 'api' -and (
+                        [string]$_.Id -ieq $apiId -or
+                        [string]$_.ModelId -ieq $apiId -or
+                        [string]$_.Id -ieq ([string]$Config.provider.api + '/' + $apiId))
+                })
             if ($apiMatch.Count -gt 0) { return $apiMatch[0] }
         }
     }

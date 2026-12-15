@@ -38,10 +38,50 @@ namespace Estalingrado.EcCli
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
 
+        [DllImport("user32.dll")]
+        private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr state);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder className, int maxCount);
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr state);
+
         internal static void ApplyNativeDarkMode(Control control)
         {
             if (control == null || !control.IsHandleCreated) { return; }
             try { SetWindowTheme(control.Handle, "DarkMode_Explorer", null); }
+            catch { }
+            ApplyDarkScrollbars(control);
+        }
+
+        /// <summary>
+        /// Las barras de scroll nativas de WinForms son claras y rompen el modo oscuro.
+        /// Se localizan las ventanas hijas de clase ScrollBar y se les aplica el tema oscuro.
+        /// </summary>
+        internal static void ApplyDarkScrollbars(Control control)
+        {
+            if (control == null || !control.IsHandleCreated) { return; }
+            try
+            {
+                EnumChildWindows(control.Handle, delegate(IntPtr child, IntPtr state)
+                {
+                    System.Text.StringBuilder name = new System.Text.StringBuilder(64);
+                    GetClassName(child, name, name.Capacity);
+                    if (!String.Equals(name.ToString(), "ScrollBar", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                    try { SetWindowTheme(child, "DarkMode_Explorer", null); }
+                    catch { }
+                    try
+                    {
+                        int enabled = 1;
+                        DwmSetWindowAttribute(child, 20, ref enabled, sizeof(int));
+                    }
+                    catch { }
+                    return true;
+                }, IntPtr.Zero);
+            }
             catch { }
         }
 
@@ -825,6 +865,263 @@ namespace Estalingrado.EcCli
                     e.Graphics.DrawLine(pen, cx - 3, cy - 3, cx + 3, cy + 3);
                     e.Graphics.DrawLine(pen, cx + 3, cy - 3, cx - 3, cy + 3);
                 }
+            }
+        }
+    }
+
+    internal enum EcTone
+    {
+        Neutral,
+        Cyan,
+        Success,
+        Warning,
+        Danger
+    }
+
+    /// <summary>Etiqueta compacta tipo pastilla: estados, proveedor y nivel de actividad.</summary>
+    internal sealed class EcChipLabel : Control
+    {
+        private string caption;
+        private EcTone tone = EcTone.Neutral;
+
+        internal EcChipLabel(string text)
+        {
+            caption = text ?? "";
+            AutoSize = false;
+            Size = new Size(120, 22);
+            BackColor = EcTheme.Background;
+            ForeColor = EcTheme.Muted;
+            Font = new Font("Segoe UI Semibold", 7.5F);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color parentColor = Parent == null ? EcTheme.Background : Parent.BackColor;
+            using (SolidBrush brush = new SolidBrush(parentColor))
+            {
+                e.Graphics.FillRectangle(brush, ClientRectangle);
+            }
+        }
+
+        internal string Caption
+        {
+            get { return caption; }
+            set { caption = value ?? ""; Invalidate(); }
+        }
+
+        internal EcTone Tone
+        {
+            get { return tone; }
+            set { tone = value; Invalidate(); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Color fill = EcTheme.SurfaceRaised;
+            Color border = EcTheme.Border;
+            Color text = EcTheme.Muted;
+            if (tone == EcTone.Cyan) { fill = EcTheme.CyanSubtle; border = EcTheme.Cyan; text = EcTheme.CyanBright; }
+            else if (tone == EcTone.Success) { fill = ColorTranslator.FromHtml("#12351C"); border = ColorTranslator.FromHtml("#1E7A3C"); text = EcTheme.Success; }
+            else if (tone == EcTone.Warning) { fill = ColorTranslator.FromHtml("#3A2E10"); border = ColorTranslator.FromHtml("#7A5B00"); text = EcTheme.Warning; }
+            else if (tone == EcTone.Danger) { fill = ColorTranslator.FromHtml("#3A1A18"); border = ColorTranslator.FromHtml("#8C2B22"); text = EcTheme.DangerBright; }
+
+            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (GraphicsPath path = EcGraphics.RoundedRectangle(bounds, bounds.Height / 2))
+            using (SolidBrush brush = new SolidBrush(fill))
+            {
+                e.Graphics.FillPath(brush, path);
+            }
+            using (GraphicsPath path = EcGraphics.RoundedRectangle(bounds, bounds.Height / 2))
+            using (Pen pen = new Pen(border))
+            {
+                e.Graphics.DrawPath(pen, path);
+            }
+            TextRenderer.DrawText(e.Graphics, caption, Font,
+                new Rectangle(0, 0, Width, Height), text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    /// <summary>
+    /// Pestana de conversacion dibujada localmente: estado activo, hover y cierre con la X.
+    /// </summary>
+    internal sealed class EcTabButton : Control
+    {
+        private string caption = "";
+        private bool active;
+        private bool hovered;
+        private bool closeHovered;
+        private bool pressed;
+
+        internal EcTabButton(string title)
+        {
+            caption = title ?? "";
+            Size = new Size(140, 26);
+            BackColor = EcTheme.Background;
+            ForeColor = EcTheme.Text;
+            Font = new Font("Segoe UI Semibold", 8.5F);
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color parentColor = Parent == null ? EcTheme.Background : Parent.BackColor;
+            using (SolidBrush brush = new SolidBrush(parentColor))
+            {
+                e.Graphics.FillRectangle(brush, ClientRectangle);
+            }
+        }
+
+        internal event Action Activated;
+
+        internal event Action CloseRequested;
+
+        internal string Caption
+        {
+            get { return caption; }
+            set { caption = value ?? ""; Invalidate(); }
+        }
+
+        internal bool Active
+        {
+            get { return active; }
+            set { active = value; Invalidate(); }
+        }
+
+        private Rectangle CloseBounds
+        {
+            get { return new Rectangle(Width - 21, 6, 14, Math.Max(8, Height - 12)); }
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            hovered = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            hovered = false;
+            closeHovered = false;
+            pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool overClose = CloseBounds.Contains(e.Location);
+            if (overClose != closeHovered)
+            {
+                closeHovered = overClose;
+                Cursor = overClose ? Cursors.Hand : Cursors.Hand;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) { return; }
+            pressed = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (closeHovered)
+            {
+                if (CloseRequested != null) { CloseRequested(); }
+                return;
+            }
+            if (Activated != null) { Activated(); }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                if (Activated != null) { Activated(); }
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Delete)
+            {
+                if (CloseRequested != null) { CloseRequested(); }
+                e.Handled = true;
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+
+            if (active)
+            {
+                using (GraphicsPath path = EcGraphics.RoundedRectangle(bounds, 9))
+                using (SolidBrush brush = new SolidBrush(EcTheme.Surface))
+                {
+                    e.Graphics.FillPath(brush, path);
+                }
+                using (GraphicsPath path = EcGraphics.RoundedRectangle(bounds, 9))
+                using (Pen pen = new Pen(EcTheme.Border))
+                {
+                    e.Graphics.DrawPath(pen, path);
+                }
+                using (GraphicsPath path = EcGraphics.RoundedRectangle(
+                    new Rectangle(10, 0, Math.Max(4, Width - 20), 3), 2))
+                using (SolidBrush brush = new SolidBrush(EcTheme.Cyan))
+                {
+                    e.Graphics.FillPath(brush, path);
+                }
+            }
+            else if (hovered || pressed)
+            {
+                Color fill = pressed ? EcTheme.SurfaceHover : EcTheme.SurfaceRaised;
+                using (GraphicsPath path = EcGraphics.RoundedRectangle(bounds, 9))
+                using (SolidBrush brush = new SolidBrush(fill))
+                {
+                    e.Graphics.FillPath(brush, path);
+                }
+            }
+
+            bool showClose = active || hovered;
+            int titleWidth = showClose ? Width - 32 : Width - 12;
+            Color textColor = active ? EcTheme.Text : EcTheme.MutedDim;
+            TextRenderer.DrawText(e.Graphics, caption, Font,
+                new Rectangle(10, 0, Math.Max(10, titleWidth), Height), textColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+            if (!showClose) { return; }
+            Rectangle close = CloseBounds;
+            Color closeColor = closeHovered ? EcTheme.DangerBright : EcTheme.MutedDim;
+            using (Pen pen = new Pen(closeColor, 1.4F))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                int inset = 3;
+                e.Graphics.DrawLine(pen, close.Left + inset, close.Top + inset,
+                    close.Right - inset, close.Bottom - inset);
+                e.Graphics.DrawLine(pen, close.Right - inset, close.Top + inset,
+                    close.Left + inset, close.Bottom - inset);
             }
         }
     }

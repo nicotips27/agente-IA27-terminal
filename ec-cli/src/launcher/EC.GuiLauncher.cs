@@ -157,7 +157,7 @@ namespace Estalingrado.EcCli
         private readonly List<EcSidebarButton> workspaceButtons = new List<EcSidebarButton>();
         private FlowLayoutPanel tabStrip;
         private Button newTabButton;
-        private readonly List<Button> tabButtons = new List<Button>();
+        private readonly List<EcTabButton> tabButtons = new List<EcTabButton>();
         private int maxTabs = 1;
         private string activeTabId = "";
         private TableLayoutPanel contentLayout;
@@ -184,13 +184,17 @@ namespace Estalingrado.EcCli
         private string activeNetwork = "-";
         private string activeWeb = "-";
         private RichTextBox consoleBox;
+        private Label consolePlaceholder;
+        private bool consoleEmpty = true;
+        private EcChipLabel providerChip;
+        private Label projectsEmpty;
         private TextBox inputBox;
         private Button modelChip;
         private Label inputCounter;
         private Label inputPlaceholder;
         private string providerKind = "local";
         private Button sendButton;
-        private Label thinkingLabel;
+        private EcChipLabel thinkingLabel;
         private readonly System.Windows.Forms.Timer thinkingTimer = new System.Windows.Forms.Timer();
         private int thinkingFrame;
         private string thinkingReason = "PENSANDO";
@@ -515,6 +519,17 @@ namespace Estalingrado.EcCli
             projectsHost.BackColor = EcTheme.Sidebar;
             navBar.Controls.Add(projectsHost);
 
+            projectsEmpty = new Label();
+            projectsEmpty.AutoSize = false;
+            projectsEmpty.Size = new Size(170, 32);
+            projectsEmpty.Margin = new Padding(6, 4, 0, 0);
+            projectsEmpty.Text = "Ninguno abierto" + Environment.NewLine + "Usa /workspace para agregar";
+            projectsEmpty.Font = new Font("Segoe UI", 7.5F);
+            projectsEmpty.ForeColor = EcTheme.MutedDim;
+            projectsEmpty.BackColor = EcTheme.Sidebar;
+            projectsEmpty.AccessibleName = "Sin proyectos abiertos";
+            projectsHost.Controls.Add(projectsEmpty);
+
             AddSidebarSection("RECURSOS");
             ContextMenuStrip networkMenu = CreateContextMenu();
             EcSidebarButton networkButton = AddMenuButton("Red  \u25BE", networkMenu, "", EcGlyphKind.Globe,
@@ -612,8 +627,16 @@ namespace Estalingrado.EcCli
             tabStrip.WrapContents = false;
             tabStrip.AutoScroll = false;
             tabStrip.Margin = new Padding(0);
-            tabStrip.Padding = new Padding(24, 4, 24, 2);
+            tabStrip.Padding = new Padding(24, 4, 24, 3);
             tabStrip.BackColor = EcTheme.Background;
+            // La franja se apoya sobre una linea sutil: separa navegacion y contenido.
+            tabStrip.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (Pen pen = new Pen(EcTheme.Border))
+                {
+                    e.Graphics.DrawLine(pen, 0, tabStrip.Height - 1, tabStrip.Width, tabStrip.Height - 1);
+                }
+            };
             mainLayout.Controls.Add(tabStrip, 0, 1);
 
             Label conversationTitle = new Label();
@@ -634,16 +657,35 @@ namespace Estalingrado.EcCli
             conversationSubtitle.BackColor = EcTheme.Background;
             mainHeader.Controls.Add(conversationSubtitle);
 
-            Label sessionBadge = new Label();
-            sessionBadge.Dock = DockStyle.Right;
-            sessionBadge.Width = 148;
-            sessionBadge.Padding = new Padding(0, 0, 26, 0);
-            sessionBadge.Text = "IR3C5.CORE";
-            sessionBadge.TextAlign = ContentAlignment.MiddleRight;
-            sessionBadge.Font = new Font("Segoe UI Semibold", 8.5F);
-            sessionBadge.ForeColor = EcTheme.Cyan;
-            sessionBadge.BackColor = EcTheme.Background;
-            mainHeader.Controls.Add(sessionBadge);
+            providerChip = new EcChipLabel("LOCAL");
+            providerChip.Size = new Size(108, 22);
+            providerChip.Tone = EcTone.Success;
+            providerChip.AccessibleName = "Proveedor activo";
+            uiToolTip.SetToolTip(providerChip, "Proveedor activo");
+
+            Label identityLabel = new Label();
+            identityLabel.AutoSize = false;
+            identityLabel.Size = new Size(84, 20);
+            identityLabel.Text = "IR3C5.CORE";
+            identityLabel.TextAlign = ContentAlignment.MiddleRight;
+            identityLabel.Font = new Font("Segoe UI Semibold", 8.5F);
+            identityLabel.ForeColor = EcTheme.Cyan;
+            identityLabel.BackColor = EcTheme.Background;
+
+            Panel providerHost = new Panel();
+            providerHost.Dock = DockStyle.Right;
+            providerHost.Width = 236;
+            providerHost.BackColor = EcTheme.Background;
+            providerHost.Resize += delegate
+            {
+                int chipRight = providerHost.ClientSize.Width - 26;
+                providerChip.Location = new Point(Math.Max(0, chipRight - providerChip.Width), 28);
+                identityLabel.Location = new Point(
+                    Math.Max(0, providerChip.Left - identityLabel.Width - 12), 29);
+            };
+            providerHost.Controls.Add(identityLabel);
+            providerHost.Controls.Add(providerChip);
+            mainHeader.Controls.Add(providerHost);
 
             Panel consoleArea = new Panel();
             consoleArea.Dock = DockStyle.Fill;
@@ -689,15 +731,21 @@ namespace Estalingrado.EcCli
             consoleBadge.BackColor = EcTheme.Surface;
             consoleHeader.Controls.Add(consoleBadge);
 
-            thinkingLabel = new Label();
-            thinkingLabel.Dock = DockStyle.Right;
-            thinkingLabel.Width = 148;
-            thinkingLabel.TextAlign = ContentAlignment.MiddleCenter;
-            thinkingLabel.Text = "EN ESPERA";
-            thinkingLabel.Font = new Font("Segoe UI Semibold", 8F);
-            thinkingLabel.ForeColor = EcTheme.MutedDim;
-            thinkingLabel.BackColor = EcTheme.Surface;
-            consoleHeader.Controls.Add(thinkingLabel);
+            Panel thinkingHost = new Panel();
+            thinkingHost.Dock = DockStyle.Right;
+            thinkingHost.Width = 116;
+            thinkingHost.BackColor = EcTheme.Surface;
+            thinkingLabel = new EcChipLabel("EN ESPERA");
+            thinkingLabel.Size = new Size(96, 20);
+            thinkingLabel.Tone = EcTone.Neutral;
+            thinkingLabel.AccessibleName = "Estado del worker";
+            thinkingHost.Resize += delegate
+            {
+                thinkingLabel.Location = new Point(
+                    Math.Max(0, thinkingHost.ClientSize.Width - thinkingLabel.Width - 12), 11);
+            };
+            thinkingHost.Controls.Add(thinkingLabel);
+            consoleHeader.Controls.Add(thinkingHost);
 
             Panel consoleActions = new Panel();
             consoleActions.Dock = DockStyle.Right;
@@ -735,9 +783,24 @@ namespace Estalingrado.EcCli
             consoleBox.TabStop = true;
             consoleBox.ShortcutsEnabled = true;
             consoleBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(consoleBox); };
+            consoleBox.SizeChanged += delegate { EcTheme.ApplyDarkScrollbars(consoleBox); };
             consoleBox.VScroll += OnConsoleVScroll;
             consoleBox.ContextMenuStrip = CreateConsoleContextMenu();
             terminalHost.Controls.Add(consoleBox);
+
+            // Estado inicial: la terminal explica que esta lista en vez de mostrar un hueco negro.
+            consolePlaceholder = new Label();
+            consolePlaceholder.AutoSize = false;
+            consolePlaceholder.Dock = DockStyle.Fill;
+            consolePlaceholder.Text = "La terminal esta lista." + Environment.NewLine +
+                "Escribe una instruccion, usa /help o elige una sugerencia del composer.";
+            consolePlaceholder.TextAlign = ContentAlignment.MiddleCenter;
+            consolePlaceholder.Font = new Font("Segoe UI", 9.5F);
+            consolePlaceholder.ForeColor = EcTheme.MutedDim;
+            consolePlaceholder.BackColor = EcTheme.Terminal;
+            consolePlaceholder.AccessibleName = "Estado inicial de la terminal";
+            terminalHost.Controls.Add(consolePlaceholder);
+            consolePlaceholder.BringToFront();
 
             statusBar = new ToolStrip();
             statusBar.Dock = DockStyle.Fill;
@@ -767,6 +830,7 @@ namespace Estalingrado.EcCli
             ToolStripStatusLabel filler = new ToolStripStatusLabel("");
             filler.Spring = true;
             statusBar.Items.Add(filler);
+            statusBar.Items.Add(new ToolStripSeparator());
             privateBadge = new ToolStripStatusLabel("PRIVADO");
             privateBadge.ForeColor = EcTheme.Success;
             privateBadge.Font = new Font("Segoe UI Semibold", 8F);
@@ -822,9 +886,11 @@ namespace Estalingrado.EcCli
             modelHint.BackColor = EcTheme.Surface;
             modelRow.Controls.Add(modelHint);
 
-            Panel inputHost = new Panel();
+            EcCardPanel inputHost = new EcCardPanel();
             inputHost.Dock = DockStyle.Fill;
             inputHost.BackColor = EcTheme.SurfaceRaised;
+            inputHost.CornerRadius = 10;
+            inputHost.BorderColor = EcTheme.Border;
             inputHost.Padding = new Padding(14, 10, 14, 8);
             composerLayout.Controls.Add(inputHost, 0, 1);
 
@@ -842,6 +908,8 @@ namespace Estalingrado.EcCli
             inputBox.WordWrap = true;
             inputBox.MaxLength = 16384;
             inputBox.ScrollBars = ScrollBars.Vertical;
+            inputBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(inputBox); };
+            inputBox.SizeChanged += delegate { EcTheme.ApplyDarkScrollbars(inputBox); };
             inputBox.KeyDown += OnInputKeyDown;
             inputBox.TextChanged += UpdateInputCounter;
             inputBox.Enter += delegate { composerCard.BorderColor = EcTheme.Cyan; };
@@ -850,10 +918,10 @@ namespace Estalingrado.EcCli
 
             inputPlaceholder = new Label();
             inputPlaceholder.AutoSize = false;
-            inputPlaceholder.Location = new Point(4, 6);
+            inputPlaceholder.Location = new Point(16, 12);
             inputPlaceholder.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
-            inputPlaceholder.Size = new Size(Math.Max(120, inputHost.ClientSize.Width - 10), 22);
-            inputPlaceholder.Text = "Escribe a EC…";
+            inputPlaceholder.Size = new Size(Math.Max(120, inputHost.ClientSize.Width - 30), 22);
+            inputPlaceholder.Text = "Escribe a EC...";
             inputPlaceholder.Font = new Font("Segoe UI", 11F);
             inputPlaceholder.ForeColor = EcTheme.MutedDim;
             inputPlaceholder.BackColor = EcTheme.SurfaceRaised;
@@ -863,7 +931,7 @@ namespace Estalingrado.EcCli
             inputPlaceholder.BringToFront();
             inputBox.Resize += delegate
             {
-                inputPlaceholder.Width = Math.Max(120, inputHost.ClientSize.Width - 10);
+                inputPlaceholder.Width = Math.Max(120, inputHost.ClientSize.Width - 30);
                 if (inputBox.TextLength == 0) { inputPlaceholder.Visible = true; }
             };
 
@@ -972,11 +1040,14 @@ namespace Estalingrado.EcCli
             bool compact = availableWidth < 940;
             bool narrow = availableWidth < 700;
 
-            modelLabel.Text = "MODELO  " + ShortenTail(activeModel, narrow ? 15 : (compact ? 23 : 34));
+            modelLabel.Text = "MODELO  " + ShortenModel(activeModel, narrow ? 16 : (compact ? 24 : 32));
+            modelLabel.ToolTipText = String.IsNullOrEmpty(activeModel)
+                ? "Modelo activo"
+                : "Modelo activo: " + activeModel;
             workspaceLabel.Text = "WORKSPACE  " + Shorten(LeafName(activeWorkspace), narrow ? 10 : 20);
             workspaceLabel.ToolTipText = activeWorkspace;
             workspaceLabel.Visible = availableWidth >= 590;
-            networkLabel.Text = compact
+            networkLabel.Text = compact || String.Equals(activeNetwork, "UNKNOWN", StringComparison.OrdinalIgnoreCase)
                 ? "RED  " + Shorten(activeWeb, 3)
                 : "RED  " + Shorten(activeWeb, 3) + "  |  NET " + Shorten(activeNetwork, 8);
             networkLabel.ToolTipText = "Red web: " + activeWeb + " | Internet: " + activeNetwork;
@@ -1092,7 +1163,10 @@ namespace Estalingrado.EcCli
                 workspaceButtons.Add(button);
                 height += button.Height + button.Margin.Vertical + 2;
             }
-            projectsHost.Height = Math.Max(4, height + 4);
+            if (projectsEmpty != null) { projectsEmpty.Visible = !sidebarCollapsed && workspaceButtons.Count == 0; }
+            int emptyHeight = (projectsEmpty != null && projectsEmpty.Visible)
+                ? projectsEmpty.Height + projectsEmpty.Margin.Vertical : 0;
+            projectsHost.Height = Math.Max(4, height + emptyHeight + 4);
         }
 
         private void CycleProject()
@@ -1132,7 +1206,7 @@ namespace Estalingrado.EcCli
         private void RefreshTabs()
         {
             if (tabStrip == null) { return; }
-            foreach (Button button in tabButtons) { tabStrip.Controls.Remove(button); }
+            foreach (EcTabButton button in tabButtons) { tabStrip.Controls.Remove(button); }
             tabButtons.Clear();
             if (newTabButton != null) { tabStrip.Controls.Remove(newTabButton); }
 
@@ -1143,33 +1217,55 @@ namespace Estalingrado.EcCli
                 string id = tab.id;
                 string title = String.IsNullOrEmpty(tab.title) ? id : tab.title;
                 bool selected = String.Equals(id, activeTabId, StringComparison.OrdinalIgnoreCase);
-                Button button = EcControls.SecondaryButton(title);
-                button.AutoSize = false;
-                button.Size = new Size(130, 26);
+                EcTabButton button = new EcTabButton(title);
+                button.Active = selected;
+                button.Size = new Size(Math.Max(112, Math.Min(190, 36 + (title.Length * 7))), 26);
                 button.Margin = new Padding(0, 0, 6, 0);
-                button.Font = new Font("Segoe UI", 8F);
-                button.BackColor = selected ? EcTheme.CyanSubtle : EcTheme.Surface;
-                button.ForeColor = selected ? EcTheme.Cyan : EcTheme.Text;
-                button.Click += delegate { QueueCommand("/tab switch " + id); };
+                button.AccessibleName = "Pestana " + title;
+                button.AccessibleDescription = selected ? "Pestana activa" : "Cambiar a esta pestana";
+                button.Activated += delegate { QueueCommand("/tab switch " + id); };
+                button.CloseRequested += delegate { QueueCommand("/tab close " + id); };
                 ContextMenuStrip menu = CreateContextMenu();
-                AddMenuCommand(menu, "Cerrar pestaña", "/tab close " + id);
+                AddMenuCommand(menu, "Cerrar pestana", "/tab close " + id);
                 button.ContextMenuStrip = menu;
-                uiToolTip.SetToolTip(button, (String.IsNullOrEmpty(tab.workspace) ? title : tab.workspace) + "  |  clic derecho: cerrar");
+                uiToolTip.SetToolTip(button, (String.IsNullOrEmpty(tab.workspace) ? title : tab.workspace) +
+                    "  |  Ctrl+Tab para cambiar, clic en la X para cerrar");
                 tabStrip.Controls.Add(button);
                 tabButtons.Add(button);
             }
 
-            newTabButton = EcControls.SecondaryButton("+");
+            // El boton + se mantiene discreto: no compite con las pestanas.
+            newTabButton = new Button();
+            newTabButton.Text = "+";
+            newTabButton.AccessibleName = "Nueva pestana";
+            newTabButton.FlatStyle = FlatStyle.Flat;
+            newTabButton.FlatAppearance.BorderSize = 0;
+            ApplyNewTabButtonStyle(newTabButton);
             newTabButton.AutoSize = false;
             newTabButton.Size = new Size(28, 26);
             newTabButton.Margin = new Padding(0);
+            newTabButton.BackColor = EcTheme.Background;
+            newTabButton.ForeColor = EcTheme.MutedDim;
             newTabButton.Font = new Font("Segoe UI Semibold", 10F);
+            newTabButton.Cursor = Cursors.Hand;
+            newTabButton.UseVisualStyleBackColor = false;
             newTabButton.Enabled = tabs.Count < maxTabs;
             newTabButton.Click += delegate { QueueCommand("/tab new"); };
             uiToolTip.SetToolTip(newTabButton, newTabButton.Enabled
-                ? "Nueva pestaña (Ctrl+T)"
-                : ("Limite de " + maxTabs + " pestañas con modelo local. Usa un modelo API para mas."));
+                ? "Nueva pestana (Ctrl+T)"
+                : ("Limite de " + maxTabs + " pestanas para el proveedor activo"));
             tabStrip.Controls.Add(newTabButton);
+            tabStrip.Invalidate();
+        }
+
+        /// <summary>El boton + cambia de tono al pasar el mouse y se apaga al llegar al limite.</summary>
+        private static void ApplyNewTabButtonStyle(Button button)
+        {
+            button.MouseEnter += delegate
+            {
+                if (button.Enabled) { button.ForeColor = EcTheme.Text; }
+            };
+            button.MouseLeave += delegate { button.ForeColor = EcTheme.MutedDim; };
         }
 
         private void CycleTab()
@@ -1887,11 +1983,32 @@ namespace Estalingrado.EcCli
         {
             if (modelChip == null) { return; }
             string kind = providerKind == "api" ? "API" : "local";
-            string label = "MODELO: " + (String.IsNullOrEmpty(activeModel) ? "..." : activeModel) + "  [" + kind + "]";
-            modelChip.Text = label;
+            string leaf = String.IsNullOrEmpty(activeModel) ? "..." : ShortenModel(activeModel, 34);
+            modelChip.Text = "MODELO: " + leaf + "  [" + kind + "]";
             Color color = providerKind == "api" ? EcTheme.Success : EcTheme.Cyan;
             modelChip.ForeColor = color;
-            uiToolTip.SetToolTip(modelChip, "Pulsa para cambiar de modelo (local o API)");
+            uiToolTip.SetToolTip(modelChip, (String.IsNullOrEmpty(activeModel)
+                ? "Modelo activo"
+                : "Modelo activo: " + activeModel) + ". Pulsa para cambiar de modelo (local o API)");
+            UpdateProviderChip();
+        }
+
+        /// <summary>El chip de cabecera muestra el proveedor real en uso.</summary>
+        private void UpdateProviderChip()
+        {
+            if (providerChip == null) { return; }
+            bool api = providerKind == "api";
+            string provider = "LOCAL";
+            if (api && !String.IsNullOrEmpty(activeModel))
+            {
+                int slash = activeModel.IndexOf('/');
+                provider = slash > 0 ? activeModel.Substring(0, slash) : "API";
+            }
+            providerChip.Caption = provider.ToUpperInvariant();
+            providerChip.Tone = api ? EcTone.Cyan : EcTone.Success;
+            uiToolTip.SetToolTip(providerChip, api
+                ? "Proveedor activo: " + provider + " (modelo remoto)"
+                : "Proveedor activo: motor local");
         }
 
         private void ShowHelpWindow()
@@ -1951,10 +2068,10 @@ namespace Estalingrado.EcCli
             entries.Add(new EcCommandEntry("/use", "Alias de /model", "Modelos"));
             entries.Add(new EcCommandEntry("/workspace", "Abre el selector de rutas de trabajo", "Workspace"));
             entries.Add(new EcCommandEntry("/path", "Alias rapido de /workspace", "Workspace"));
-            entries.Add(new EcCommandEntry("/tab new", "Abre una pestaña nueva", "Pestañas"));
-            entries.Add(new EcCommandEntry("/tab list", "Lista pestañas abiertas", "Pestañas"));
-            entries.Add(new EcCommandEntry("/tab next", "Pasa a la pestaña siguiente", "Pestañas"));
-            entries.Add(new EcCommandEntry("/tab close", "Cierra la pestaña actual", "Pestañas"));
+            entries.Add(new EcCommandEntry("/tab new", "Abre una pestana nueva", "Pestanas"));
+            entries.Add(new EcCommandEntry("/tab list", "Lista pestanas abiertas", "Pestanas"));
+            entries.Add(new EcCommandEntry("/tab next", "Pasa a la pestana siguiente", "Pestanas"));
+            entries.Add(new EcCommandEntry("/tab close", "Cierra la pestana actual", "Pestanas"));
             entries.Add(new EcCommandEntry("/network", "Estado y control de la red web", "Red"));
             entries.Add(new EcCommandEntry("/knowledge", "Gestiona la base local de seguridad", "Conocimiento"));
             entries.Add(new EcCommandEntry("/scan", "Escaneo activo autorizado", "Seguridad"));
@@ -2028,7 +2145,7 @@ namespace Estalingrado.EcCli
             thinkingFrame = 0;
             if (thinkingLabel != null)
             {
-                thinkingLabel.ForeColor = EcTheme.Cyan;
+                thinkingLabel.Tone = EcTone.Cyan;
                 AdvanceThinkingIndicator();
             }
             thinkingTimer.Start();
@@ -2039,8 +2156,8 @@ namespace Estalingrado.EcCli
             thinkingTimer.Stop();
             if (thinkingLabel != null)
             {
-                thinkingLabel.Text = "EN ESPERA";
-                thinkingLabel.ForeColor = EcTheme.MutedDim;
+                thinkingLabel.Caption = "EN ESPERA";
+                thinkingLabel.Tone = EcTone.Neutral;
             }
         }
 
@@ -2049,8 +2166,8 @@ namespace Estalingrado.EcCli
             if (thinkingLabel == null) { return; }
             thinkingFrame = (thinkingFrame + 1) % 6;
             string dots = new string('.', (thinkingFrame % 3) + 1);
-            thinkingLabel.Text = thinkingReason + " " + dots;
-            thinkingLabel.ForeColor = (thinkingFrame % 2 == 0) ? EcTheme.CyanBright : EcTheme.Cyan;
+            thinkingLabel.Caption = thinkingReason + " " + dots;
+            thinkingLabel.Tone = EcTone.Cyan;
         }
 
         private void StartOutputReader(Stream stream, bool error)
@@ -2176,6 +2293,7 @@ namespace Estalingrado.EcCli
 
                 int appendStart = consoleBox.TextLength;
                 consoleBox.AppendText(sb.ToString());
+                SetConsoleEmptyState(false);
 
                 // Colores sobre el rango ya insertado.
                 for (int i = 0; i < runs.Count; i++)
@@ -2247,6 +2365,14 @@ namespace Estalingrado.EcCli
             consoleBox.Clear();
             consoleBox.SelectionStart = 0;
             consoleBox.SelectionLength = 0;
+            SetConsoleEmptyState(true);
+        }
+
+        /// <summary>La terminal vacia muestra un mensaje de arranque en vez de un hueco negro.</summary>
+        private void SetConsoleEmptyState(bool empty)
+        {
+            consoleEmpty = empty;
+            if (consolePlaceholder != null) { consolePlaceholder.Visible = consoleEmpty; }
         }
 
         private void OnConsoleVScroll(object sender, EventArgs e)
@@ -2267,10 +2393,10 @@ namespace Estalingrado.EcCli
                 {
                     Clipboard.SetText(consoleBox.Text, TextDataFormat.UnicodeText);
                 }
-                thinkingLabel.Text = "COPIADO";
-                thinkingLabel.ForeColor = EcTheme.Success;
+                thinkingLabel.Caption = "COPIADO";
+                thinkingLabel.Tone = EcTone.Success;
                 thinkingTimer.Stop();
-                Task.Delay(1200).ContinueWith(_ => BeginSafe(delegate { if (!busy) { thinkingLabel.Text = "EN ESPERA"; thinkingLabel.ForeColor = EcTheme.MutedDim; } }));
+                Task.Delay(1200).ContinueWith(_ => BeginSafe(delegate { if (!busy) { thinkingLabel.Caption = "EN ESPERA"; thinkingLabel.Tone = EcTone.Neutral; } }));
             }
             catch (Exception ex)
             {
@@ -2298,10 +2424,10 @@ namespace Estalingrado.EcCli
                         header += "Workspace: " + activeWorkspace + "\r\n";
                         header += new string('=', 72) + "\r\n\r\n";
                         File.WriteAllText(dlg.FileName, header + consoleBox.Text, new UTF8Encoding(false));
-                        thinkingLabel.Text = "EXPORTADO";
-                        thinkingLabel.ForeColor = EcTheme.Success;
+                        thinkingLabel.Caption = "EXPORTADO";
+                        thinkingLabel.Tone = EcTone.Success;
                         thinkingTimer.Stop();
-                        Task.Delay(1200).ContinueWith(_ => BeginSafe(delegate { if (!busy) { thinkingLabel.Text = "EN ESPERA"; thinkingLabel.ForeColor = EcTheme.MutedDim; } }));
+                        Task.Delay(1200).ContinueWith(_ => BeginSafe(delegate { if (!busy) { thinkingLabel.Caption = "EN ESPERA"; thinkingLabel.Tone = EcTone.Neutral; } }));
                     }
                 }
             }
@@ -2557,6 +2683,20 @@ namespace Estalingrado.EcCli
             if (String.IsNullOrEmpty(value)) { return "-"; }
             if (value.Length <= max) { return value; }
             return "..." + value.Substring(value.Length - Math.Max(1, max - 3));
+        }
+
+        /// <summary>
+        /// Nombre legible del modelo: sin prefijo de proveedor y recortado por el final,
+        /// que es donde vive la version (minimax-m3.1-flash).
+        /// </summary>
+        private static string ShortenModel(string value, int max)
+        {
+            if (String.IsNullOrEmpty(value)) { return "-"; }
+            string leaf = value;
+            int slash = leaf.LastIndexOf('/');
+            if (slash >= 0 && slash < leaf.Length - 1) { leaf = leaf.Substring(slash + 1); }
+            if (leaf.Length <= max) { return leaf; }
+            return "..." + leaf.Substring(leaf.Length - Math.Max(1, max - 3));
         }
 
         /// <summary>Ultima carpeta de una ruta: la barra de estado muestra solo lo relevante.</summary>
@@ -3221,9 +3361,9 @@ namespace Estalingrado.EcCli
                 "Ctrl+2  workspace" + Environment.NewLine +
                 "Ctrl+3  modelos" + Environment.NewLine +
                 "Ctrl+4  agente" + Environment.NewLine +
-                "Ctrl+T  nueva pestaña" + Environment.NewLine +
-                "Ctrl+W  cerrar pestaña" + Environment.NewLine +
-                "Ctrl+Tab pestaña siguiente" + Environment.NewLine +
+                "Ctrl+T  nueva pestana" + Environment.NewLine +
+                "Ctrl+W  cerrar pestana" + Environment.NewLine +
+                "Ctrl+Tab pestana siguiente" + Environment.NewLine +
                 "Ctrl+K  cambiar de modelo" + Environment.NewLine +
                 "Ctrl+P  paleta de comandos" + Environment.NewLine +
                 "Ctrl+L  limpiar consola" + Environment.NewLine +
@@ -3856,7 +3996,7 @@ namespace Estalingrado.EcCli
 
         private void OpenDesignDoc()
         {
-            foreach (string name in new string[] { "diseno.txt", "diseño.txt" })
+            foreach (string name in new string[] { "diseno.txt" })
             {
                 string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
                 if (File.Exists(path)) { Process.Start("notepad.exe", path); return; }
@@ -4133,13 +4273,13 @@ namespace Estalingrado.EcCli
             string[] parts = entry.Split('|');
             string id = parts[0];
             
-            // Auto-llenar nombre si está disponible
+            // Auto-llenar nombre si esta disponible
             if (parts.Length > 1 && !String.IsNullOrEmpty(parts[1]) && parts[1] != id)
             {
                 apiModelNameBox.Text = parts[1];
             }
             
-            // Auto-llenar contexto si está disponible
+            // Auto-llenar contexto si esta disponible
             if (parts.Length > 2 && parts[2].StartsWith("ctx:"))
             {
                 string ctxStr = parts[2].Substring(4);
@@ -4177,7 +4317,7 @@ namespace Estalingrado.EcCli
             }
             else
             {
-                // Fallback: si el usuario escribió manualmente, intentar extraer el ID del formato "name (id)"
+                // Fallback: si el usuario escribio manualmente, intentar extraer el ID del formato "name (id)"
                 string text = (apiRemoteModelCombo.Text ?? "").Trim();
                 int paren = text.LastIndexOf('(');
                 if (paren > 0 && text.EndsWith(")"))

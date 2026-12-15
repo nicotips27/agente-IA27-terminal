@@ -56,6 +56,13 @@ no usan estos clientes ni estas políticas.
 `src/launcher/EC.GuiTheme.cs`:
 
 - aplica la identidad Estalingrado Corp (negro `#09090B`, cian `#06B6D4`, logo y superficies oscuras);
+- dibuja las pestañas, los chips de estado y los botones con controles propios
+  (`EcTabButton`, `EcChipLabel`, `EcActionButton`) para no depender del render por defecto de WinForms;
+- tiñe de oscuro las barras de scroll nativas (`ApplyDarkScrollbars`): localiza las ventanas hijas de
+  clase `ScrollBar` del control y les aplica `DarkMode_Explorer` más el atributo de modo oscuro de DWM;
+- usa un chip de cabecera con el proveedor real en uso y un nombre de modelo legible en la barra de
+  estado (`ShortenModel`), sin truncar el identificador por la izquierda;
+- muestra un estado inicial en la terminal cuando todavía no hay salida;
 - agrupa la salida del modelo en lotes de 120 ms y pinta cada lote con un único `AppendText`;
   antes se podía observar un trepidado de scroll por cada token del modelo.
 - crea un `NamedPipeServerStream` local con un nombre aleatorio;
@@ -708,7 +715,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **602 PASS / 0 FAIL**. La compilación de ambos ejecutables también
+La suite actual fue verificada con **608 PASS / 0 FAIL**. La compilación de ambos ejecutables también
 fue verificada usando salidas temporales y `-NoIcon` para no escribir artefactos en el repositorio.
 
 ### Memoria y verificación del flujo

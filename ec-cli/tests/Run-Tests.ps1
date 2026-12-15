@@ -471,6 +471,9 @@ Assert-Contains $guiSource 'OnConsoleVScroll' 'Evento VScroll para detectar cuan
 Assert-True ($guiSource.Contains('WordWrap = true')) 'La consola evita el reflow horizontal durante el streaming'
 Assert-Contains $guiThemeSource 'ColorTranslator.FromHtml("#1C1C1E")' 'El tema oscuro macOS es el fondo predeterminado'
 Assert-True ($guiThemeSource.Contains('ColorTranslator.FromHtml("#0A84FF")') -and $guiThemeSource.Contains('DarkMode_Explorer')) 'El tema oscuro usa acento macOS y scroll nativo oscuro'
+Assert-Contains $guiThemeSource 'ApplyDarkScrollbars' 'Las barras de scroll nativas se tiñen de oscuro'
+Assert-Contains $guiThemeSource 'class EcTabButton' 'Las pestañas de conversacion se dibujan a medida'
+Assert-Contains $guiThemeSource 'class EcChipLabel' 'Los estados se muestran como chips compactos'
 Assert-Contains $guiSource 'FormBorderStyle = FormBorderStyle.None' 'La GUI usa chrome propio para la ventana principal'
 Assert-Contains $guiThemeSource 'EcWindowButton' 'La GUI dibuja controles de ventana rojo ambar y verde'
 Assert-Contains $guiThemeSource 'EcSidebarButton' 'La GUI incluye botones laterales con seleccion redondeada'
@@ -644,6 +647,18 @@ Assert-True (@($mixedCatalog | Where-Object { $_.Kind -eq 'local' }).Count -ge 1
 Assert-True (@($mixedCatalog | Where-Object { $_.Kind -eq 'api' -and $_.ApiKeyReady }).Count -ge 1) 'El estado de la clave de API se informa por modelo'
 $apiSelection = Resolve-ECModelSelection -Selection 'openrouter/qwen/qwen3-coder' -Config $apiConfig -Catalog $mixedCatalog
 Assert-True ($null -ne $apiSelection -and $apiSelection.Kind -eq 'api') 'Un modelo API se resuelve por provider/model'
+
+# El modelo activo en modo API debe ser el remoto configurado, no el GGUF local.
+$apiActiveConfig = Get-ECConfig
+$apiActiveConfig.provider.mode = 'api'
+$apiActiveConfig.provider.api = 'openrouter'
+$apiActiveConfig.provider.apiModel = 'minimax/minimax-m3.1-flash'
+$apiActiveCatalog = @(Get-ECModelCatalog -Config $apiActiveConfig)
+$apiActiveModel = Get-ECActiveModel -Config $apiActiveConfig -Catalog $apiActiveCatalog
+Assert-True ($null -ne $apiActiveModel -and $apiActiveModel.Kind -eq 'api') 'El modelo activo en modo API es el remoto configurado'
+Assert-True ($apiActiveModel.ModelId -eq 'minimax/minimax-m3.1-flash') 'El modelo activo en modo API conserva su identificador'
+$currentApiModels = @($apiActiveCatalog | Where-Object { $_.Kind -eq 'api' -and $_.Current })
+Assert-True ($currentApiModels.Count -eq 1 -and $currentApiModels[0].ModelId -eq 'minimax/minimax-m3.1-flash') 'El catalogo marca como actual el modelo API configurado'
 Assert-True ($null -ne (Resolve-ECApiModel -Selection 'groq/openai/gpt-oss-20b' -Config $apiConfig)) 'Resolve-ECApiModel acepta provider/model'
 Assert-True ($null -ne (Resolve-ECApiModel -Selection 'openai/gpt-oss-20b')) 'Resolve-ECApiModel acepta tambien el id corto'
 Assert-True ($null -eq (Resolve-ECApiModel -Selection 'no-existe/modelo')) 'Un modelo API inexistente devuelve null'
