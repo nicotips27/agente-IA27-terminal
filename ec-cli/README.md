@@ -11,6 +11,9 @@ WinForms incluida.
 agente/modelo/workspace/red y composer con sugerencias rápidas. El modo oscuro, el chrome
 propio y los atajos están documentados en [ARQUITECTURA.md](docs/ARQUITECTURA.md).*
 
+*Si vas a probar la interfaz a mano, la guía paso a paso con lo que debería pasar en cada
+caso está en [PRUEBAS-GUI.md](docs/PRUEBAS-GUI.md).*
+
 ## Estado de privacidad y conexión
 
 - **La inferencia local es el modo por defecto y el más privado.** EC CLI ejecuta el modelo GGUF con
@@ -970,16 +973,18 @@ ec-cli/
   scripts/Install-EC-Shortcut.ps1  Accesos directos gráfico y consola
   scripts/Check-Environment.ps1
   scripts/ec_browser.py            Driver Python de la herramienta browser (Playwright/Brave, sesion persistente)
-  tests/Run-Tests.ps1           408 pruebas, sin dependencias externas
+  tests/Run-Tests.ps1           608 pruebas, sin dependencias externas
   bin/                          Motor portable (ignorado por git)
   models/                       Modelos GGUF (ignorado por git)
   data/                         Sesiones, bitácora, estado de UI, snapshots y conocimiento (ignorado por git)
   docs/RED.md                   Política y controles de acceso web
   docs/KNOWLEDGE.md             Fuente de conocimiento, límites, licencia y atribución
+  docs/PRUEBAS-GUI.md           Guía de pruebas manuales de la interfaz
 ```
 
 Más detalles en [ARQUITECTURA.md](docs/ARQUITECTURA.md), [SEGURIDAD.md](docs/SEGURIDAD.md),
-[RED.md](docs/RED.md), [MODELOS.md](docs/MODELOS.md) y [KNOWLEDGE.md](docs/KNOWLEDGE.md).
+[RED.md](docs/RED.md), [MODELOS.md](docs/MODELOS.md), [KNOWLEDGE.md](docs/KNOWLEDGE.md) y
+[PRUEBAS-GUI.md](docs/PRUEBAS-GUI.md).
 
 ## 12. Tests
 
@@ -987,7 +992,7 @@ Más detalles en [ARQUITECTURA.md](docs/ARQUITECTURA.md), [SEGURIDAD.md](docs/SE
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **408 PASS / 0 FAIL**. Incluye controles offline de SSRF,
+La suite actual fue verificada con **608 PASS / 0 FAIL**. Incluye controles offline de SSRF,
 confirmación y cancelación web, redacción de auditoría, no herencia de claves, comportamiento de
 `/network`, RAG local (normalización, deduplicación, límites, atribución, validación remota y escapado
 del delimitador), una descarga simulada de extremo a extremo, validaciones offline de la herramienta
