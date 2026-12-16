@@ -670,6 +670,108 @@ $apiModelsSource = Get-Content -LiteralPath (Join-Path $root 'src/EC.Provider.ps
 Assert-Contains $apiModelsSource 'Invoke-ECApiChat' 'El modulo de proveedor sabe hablar con APIs compatibles OpenAI'
 Assert-Contains $apiModelsSource 'Set-ECApiModel' 'Se puede fijar el modelo API sin arrancar proceso local'
 Assert-Contains $apiModelsSource 'Authorization' 'La peticion API envia la clave por cabecera Authorization'
+
+# --- El modelo API por defecto que ya no existe se detecta como no usable ----
+$usableDefaultConfig = Get-ECConfig
+$usableDefaultConfig.provider.mode = 'api'
+$usableDefaultConfig.provider.api = 'openrouter'
+$usableDefaultConfig.provider.apiModel = 'minimax/minimax-m3.1-flash'
+Assert-True (Test-ECDefaultApiModelUsable -Config $usableDefaultConfig) 'El modelo API por defecto existente se reconoce como usable'
+$missingDefaultConfig = Get-ECConfig
+$missingDefaultConfig.provider.mode = 'api'
+$missingDefaultConfig.provider.api = 'openrouter'
+$missingDefaultConfig.provider.apiModel = 'proveedor-fantasma/modelo-fantasma'
+Assert-True (-not (Test-ECDefaultApiModelUsable -Config $missingDefaultConfig)) 'El modelo API por defecto borrado se detecta como no usable'
+$localDefaultConfig = Get-ECConfig
+$localDefaultConfig.provider.mode = 'local'
+Assert-True (-not (Test-ECDefaultApiModelUsable -Config $localDefaultConfig)) 'En modo local no hay modelo API por defecto que validar'
+
+# --- Borrado masivo de modelos API desde la GUI -----------------------------
+$guiApiModelsSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiApiModels.cs') -Raw -Encoding UTF8
+Assert-Contains $guiSource 'ClearApiModels' 'La GUI puede borrar todos los modelos de un proveedor'
+Assert-Contains $guiSource 'RemoveApiProvider' 'La GUI puede quitar un proveedor completo con sus modelos'
+Assert-Contains $guiSource 'VACIAR MODELOS' 'El boton para vaciar modelos es visible en Configuracion'
+Assert-Contains $guiSource 'QUITAR PROVEEDOR' 'El boton para quitar proveedor es visible en Configuracion'
+Assert-Contains $guiSource 'MessageBoxButtons.YesNo' 'Las acciones destructivas piden confirmacion antes de borrar'
+Assert-Contains $guiSource 'MessageBoxDefaultButton.Button2' 'La confirmacion por defecto es No en las acciones destructivas'
+Assert-Contains $guiSource 'RecoverFromRemovedModels' 'La GUI repara el estado cuando el modelo en uso desaparece'
+Assert-Contains $guiSource 'FindFallbackModelId' 'La GUI busca un modelo de repuesto si se borra el que esta en uso'
+Assert-Contains $guiApiModelsSource 'UpdateDefaultProvider' 'El config puede corregir el modelo por defecto cuando desaparece'
+Assert-Contains $guiApiModelsSource 'ReadDefaultProvider' 'La GUI lee el modelo por defecto antes de corregirlo'
+Assert-Contains $guiApiModelsSource 'ReplaceStringFieldInObject' 'La correccion del modelo por defecto conserva el resto del JSON'
+Assert-Contains $guiApiModelsSource 'FindMatchingBrace' 'La correccion del modelo por defecto delimita la seccion provider'
+Assert-Contains $apiModelsSource 'Test-ECDefaultApiModelUsable' 'El worker detecta un modelo API por defecto que ya no existe'
+$replSource = Get-Content -LiteralPath (Join-Path $root 'src/EC.REPL.psm1') -Raw -Encoding UTF8
+Assert-Contains $replSource 'Test-ECDefaultApiModelUsable' 'El worker cae al modelo local si el modelo por defecto fue borrado'
+Assert-Contains $replSource 'Se usa el modelo local' 'El worker avisa cuando el modelo por defecto ya no existe'
+
+# --- Los botones de la pestana Modelos API tienen ancho para su texto ---------
+# Los botones dibujan el texto con EndEllipsis: si el ancho no alcanza, la
+# etiqueta se recorta y el usuario no sabe que accion hay.
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$buttonFont = New-Object System.Drawing.Font('Segoe UI Semibold', [single]7.5)
+try {
+    foreach ($buttonName in @('apiRemoveButton', 'apiClearButton', 'apiRemoveProviderButton', 'apiQuickAddButton', 'apiNewProviderButton')) {
+        $buttonMatch = [regex]::Match($guiSource,
+            '(?s)' + [regex]::Escape($buttonName) + '\s*=\s*EcControls\.\w+Button\("(?<label>[^"]+)"\);\s*' +
+            [regex]::Escape($buttonName) + '\.Size\s*=\s*new Size\((?<width>\d+),')
+        if (-not $buttonMatch.Success) {
+            Assert-True $false ('El boton ' + $buttonName + ' se declara con su ancho')
+            continue
+        }
+        $label = $buttonMatch.Groups['label'].Value
+        $width = [int]$buttonMatch.Groups['width'].Value
+        $measured = [System.Windows.Forms.TextRenderer]::MeasureText($label, $buttonFont).Width
+        Assert-True (($measured + 12) -le $width) ('El boton ' + $label + ' no recorta su texto')
+    }
+}
+finally {
+    $buttonFont.Dispose()
+}
+
+# --- Harness C# del catalogo API: parcheo real y borrado masivo --------------
+# La GUI es C#: este harness compila el codigo real y lo ejecuta sobre una copia
+# del config para verificar de verdad el parcheo y el borrado de modelos.
+$cscPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path -LiteralPath $cscPath)) {
+    $cscPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+}
+if (Test-Path -LiteralPath $cscPath) {
+    $harnessDir = Join-Path ([System.IO.Path]::GetTempPath()) ('ec-api-harness-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $harnessDir -Force | Out-Null
+    try {
+        $harnessExe = Join-Path $harnessDir 'EcApiConfigHarness.exe'
+        $compileResult = Invoke-ECProcessCapture -FilePath $cscPath -ArgumentList @(
+            '/nologo',
+            '/target:exe',
+            ('/out:' + $harnessExe),
+            '/reference:System.Web.Extensions.dll',
+            '/reference:System.Drawing.dll',
+            (Join-Path $root 'src/launcher/EC.GuiApiModels.cs'),
+            (Join-Path $root 'tests/EcApiConfigHarness.cs')
+        )
+        if ([int]$compileResult.ExitCode -eq 0 -and (Test-Path -LiteralPath $harnessExe)) {
+            $harnessResult = Invoke-ECProcessCapture -FilePath $harnessExe -ArgumentList @((Join-Path $root 'config/ec.config.json'))
+            foreach ($line in @([string]$harnessResult.Output -split "`n")) {
+                $text = $line.Trim()
+                if ($text -match '^PASS\s') { $script:Pass++; Write-Host ("  PASS  {0}" -f $text.Substring(4).Trim()) -ForegroundColor Green }
+                elseif ($text -match '^FAIL\s') { $script:Fail++; Write-Host ("  FAIL  {0}" -f $text.Substring(4).Trim()) -ForegroundColor Red }
+            }
+        }
+        else {
+            $script:Fail++
+            Write-Host '  FAIL  El harness C# del catalogo API no compila' -ForegroundColor Red
+            Write-Host ([string]$compileResult.Output)
+        }
+    }
+    finally {
+        try { Remove-Item -LiteralPath $harnessDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+    }
+}
+else {
+    Write-Host '  AVISO  Sin csc.exe: el harness C# del catalogo API no se ejecuta en esta maquina' -ForegroundColor Yellow
+}
 $guiModelsSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiModels.cs') -Raw -Encoding UTF8
 Assert-Contains $guiModelsSource 'class ModelPickerForm' 'La GUI tiene selector rapido de modelo'
 Assert-Contains $guiSource 'ShowModelPicker' 'El composer permite cambiar de modelo sin salir del campo de mensaje'

@@ -211,6 +211,21 @@ function Test-ECApiKeyAvailable {
     return (-not [string]::IsNullOrWhiteSpace((Get-ECApiKey -ApiKeyEnv $ApiKeyEnv)))
 }
 
+function Test-ECDefaultApiModelUsable {
+    <#
+        Indica si el modelo remoto configurado como predeterminado sigue existiendo.
+        Si el usuario borro ese modelo desde la GUI, el worker tiene que caer al
+        modelo local en vez de arrancar con una referencia rota.
+    #>
+    param([object]$Config = (Get-ECConfig))
+
+    if (-not $Config -or -not $Config.provider) { return $false }
+    if (-not ([string]$Config.provider.mode -ieq 'api')) { return $false }
+    $apiId = [string]$Config.provider.apiModel
+    if ([string]::IsNullOrWhiteSpace($apiId)) { return $false }
+    return ($null -ne (Resolve-ECApiModel -Selection $apiId -Config $Config))
+}
+
 function Get-ECProviderStatus {
     if ($script:Provider -and $script:Provider.Process -and -not $script:Provider.Process.HasExited) {
         return [pscustomobject]@{
@@ -624,5 +639,5 @@ Export-ModuleMember -Function @(
     'Get-ECProviderStatus', 'Invoke-ECChat',
     'Get-ECApiProviders', 'Get-ECApiProvider', 'Resolve-ECApiModel',
     'Get-ECApiKey', 'Test-ECApiKeyAvailable', 'Set-ECApiModel',
-    'Test-ECProviderConnectivity'
+    'Test-ECDefaultApiModelUsable', 'Test-ECProviderConnectivity'
 )

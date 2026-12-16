@@ -287,6 +287,175 @@ namespace Estalingrado.EcCli
         }
 
         /// <summary>
+        /// Lee los campos del modelo por defecto (seccion provider) del config.
+        /// Sirve para saber si el id guardado todavia existe.
+        /// </summary>
+        internal static bool ReadDefaultProvider(out string mode, out string api, out string apiModel)
+        {
+            mode = "";
+            api = "";
+            apiModel = "";
+            try
+            {
+                if (!File.Exists(ConfigPath)) { return false; }
+                Dictionary<string, object> config = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(ConfigPath)) as Dictionary<string, object>;
+                if (config == null) { return false; }
+                Dictionary<string, object> provider = config.ContainsKey("provider") ? config["provider"] as Dictionary<string, object> : null;
+                if (provider == null) { return false; }
+                if (provider.ContainsKey("mode")) { mode = provider["mode"].ToString(); }
+                if (provider.ContainsKey("api")) { api = provider["api"].ToString(); }
+                if (provider.ContainsKey("apiModel")) { apiModel = provider["apiModel"].ToString(); }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("ApiConfigReadProvider", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Reescribe mode/api/apiModel de la seccion provider sin tocar el resto del
+        /// archivo. Se usa cuando el modelo por defecto deja de existir: el worker
+        /// arrancaria con una referencia rota y cada turno fallaria.
+        /// </summary>
+        internal static bool UpdateDefaultProvider(string mode, string api, string apiModel, out string error)
+        {
+            error = "";
+            try
+            {
+                if (!File.Exists(ConfigPath)) { error = "No se encontro config/ec.config.json."; return false; }
+                string original = File.ReadAllText(ConfigPath);
+                string updated = original;
+
+                string[] fields = new string[] { "mode", "api", "apiModel" };
+                string[] values = new string[] { mode, api, apiModel };
+                for (int index = 0; index < fields.Length; index++)
+                {
+                    string patched = ReplaceStringFieldInObject(updated, "provider", fields[index], values[index]);
+                    if (patched == null)
+                    {
+                        error = "No se encontro el campo " + fields[index] + " en la seccion provider.";
+                        return false;
+                    }
+                    updated = patched;
+                }
+
+                JavaScriptSerializer serializer = new JavaScriptSerializer();
+                Dictionary<string, object> check = serializer.DeserializeObject(updated) as Dictionary<string, object>;
+                if (check == null || !check.ContainsKey("provider")) { error = "El archivo guardado no es un JSON valido."; return false; }
+
+                string backupPath = ConfigPath + ".bak";
+                File.WriteAllText(backupPath, original, new UTF8Encoding(false));
+                File.WriteAllText(ConfigPath, updated, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Program.LogGuiException("ApiConfigUpdateProvider", ex);
+                return false;
+            }
+        }
+
+        /// <summary>Localiza el inicio del objeto JSON con la clave indicada.</summary>
+        private static int FindObjectStart(string json, string key)
+        {
+            string keyToken = "\"" + key + "\"";
+            int keyIndex = json.IndexOf(keyToken, StringComparison.Ordinal);
+            if (keyIndex < 0) { return -1; }
+            int colon = json.IndexOf(':', keyIndex + keyToken.Length);
+            if (colon < 0) { return -1; }
+            for (int i = colon + 1; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') { continue; }
+                return c == '{' ? i : -1;
+            }
+            return -1;
+        }
+
+        /// <summary>Devuelve la posicion de la llave que cierra el objeto abierto.</summary>
+        private static int FindMatchingBrace(string json, int openIndex)
+        {
+            int depth = 0;
+            bool inString = false;
+            bool escaped = false;
+            for (int i = openIndex; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (inString)
+                {
+                    if (escaped) { escaped = false; continue; }
+                    if (c == '\\') { escaped = true; continue; }
+                    if (c == '"') { inString = false; }
+                    continue;
+                }
+                if (c == '"') { inString = true; continue; }
+                if (c == '{') { depth++; continue; }
+                if (c == '}')
+                {
+                    depth--;
+                    if (depth == 0) { return i; }
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// Reemplaza el valor de un campo de texto dentro de un objeto del JSON,
+        /// conservando intacto el resto del archivo.
+        /// </summary>
+        private static string ReplaceStringFieldInObject(string json, string objectKey, string field, string value)
+        {
+            int objectStart = FindObjectStart(json, objectKey);
+            if (objectStart < 0) { return null; }
+            int objectEnd = FindMatchingBrace(json, objectStart);
+            if (objectEnd < 0) { return null; }
+
+            string fieldToken = "\"" + field + "\"";
+            int searchFrom = objectStart;
+            while (searchFrom <= objectEnd)
+            {
+                int keyIndex = json.IndexOf(fieldToken, searchFrom, StringComparison.Ordinal);
+                if (keyIndex < 0 || keyIndex > objectEnd) { return null; }
+
+                int colon = json.IndexOf(':', keyIndex + fieldToken.Length);
+                if (colon < 0 || colon > objectEnd) { return null; }
+
+                bool onlySpaces = true;
+                for (int i = keyIndex + fieldToken.Length; i < colon; i++)
+                {
+                    char c = json[i];
+                    if (c != ' ' && c != '\t' && c != '\r' && c != '\n') { onlySpaces = false; break; }
+                }
+                if (onlySpaces)
+                {
+                    int valueStart = colon + 1;
+                    while (valueStart < json.Length)
+                    {
+                        char c = json[valueStart];
+                        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') { break; }
+                        valueStart++;
+                    }
+                    if (valueStart >= json.Length || json[valueStart] != '"') { return null; }
+
+                    int valueEnd = valueStart + 1;
+                    while (valueEnd < json.Length)
+                    {
+                        if (json[valueEnd] == '\\') { valueEnd += 2; continue; }
+                        if (json[valueEnd] == '"') { break; }
+                        valueEnd++;
+                    }
+                    if (valueEnd >= json.Length) { return null; }
+                    return json.Substring(0, valueStart) + Quote(value) + json.Substring(valueEnd + 1);
+                }
+                searchFrom = keyIndex + fieldToken.Length;
+            }
+            return null;
+        }
+
+        /// <summary>
         /// Consulta la lista real de modelos del proveedor (GET {baseUrl}/models).
         /// La clave se busca en la sesion y en el perfil del usuario.
         /// </summary>

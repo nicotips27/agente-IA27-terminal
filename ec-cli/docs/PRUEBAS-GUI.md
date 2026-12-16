@@ -12,7 +12,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Build-Launcher.ps1
 .\EC.GUI.exe
 ```
 
-Estado actual del repo: suite en **608 PASS / 0 FAIL** (commit `a127bde`).
+Estado actual del repo: suite en **658 PASS / 0 FAIL** (commit `pendiente`).
 
 ---
 
@@ -188,7 +188,64 @@ Para cambiar el límite sin editar código: `ui.maxLocalTabs` (local) y `ui.apiM
 
 ---
 
-## 10. Verificar el proyecto por dentro
+## 10. Modelos API: agregar y borrar
+
+Pestaña `MODELOS API` de la ventana de Configuración.
+
+![Pestaña Modelos API con los botones de agregar y quitar](screenshots/config-modelos-api.png)
+
+**10.1 Agregar (lo que hay que probar)**
+
+1. `AGREGAR RAPIDO` abre un diálogo de 3 pasos: proveedor, clave, modelos.
+2. Elegir `NVIDIA`, pegar la clave y pulsar `CARGAR MODELOS DISPONIBLES`.
+3. Marcar dos o tres modelos y pulsar `AGREGAR MODELO`.
+4. Esperado: los modelos aparecen en la lista de la izquierda y en `Ctrl+K`.
+
+**10.2 Quitar un solo modelo**
+
+- Seleccionar un modelo de la lista y pulsar `QUITAR MODELO`.
+- Esperado: desaparece de la lista y de `config/ec.config.json`. La clave no se toca.
+
+**10.3 Vaciar todos los modelos de un proveedor (NVIDIA)**
+
+1. Elegir `NVIDIA` en el combo de arriba.
+2. Pulsar `VACIAR MODELOS`.
+3. Aparece una confirmación: `Quitar los N modelos de NVIDIA?`. Salir con `No` no cambia nada.
+4. Confirmar con `Si`.
+5. Esperado:
+   - La lista de modelos queda vacía.
+   - Abajo dice `Modelos borrados: nvidia (N)`.
+   - La clave sigue puesta: `Clave lista (NVIDIA_API_KEY, usuario de Windows)`.
+   - `config/ec.config.json` tiene el proveedor `nvidia` con `"models": []`.
+
+**10.4 Quitar el proveedor completo**
+
+1. Con `NVIDIA` elegido, pulsar `QUITAR PROVEEDOR`.
+2. Confirmar con `Si`.
+3. Esperado:
+   - `NVIDIA` desaparece del combo de proveedores.
+   - Abajo dice `Proveedor quitado: nvidia (N modelos)`.
+   - El combo muestra el proveedor que quedó (por ejemplo `OpenRouter`).
+   - La clave `NVIDIA_API_KEY` sigue en el usuario de Windows: se borra aparte con `OLVIDAR CLAVE`.
+
+**10.5 Qué pasa si el modelo borrado era el que está en uso**
+
+- Si el modelo activo era del proveedor borrado, la GUI cambia sola a un modelo local y lo
+  avisa: `El modelo en uso se elimino y se Cambio a local/...`.
+- Si el worker está ocupado en ese momento, avisa: `Escribe /model local/... para cambiar`.
+- Si el modelo por defecto de `config/ec.config.json` era el borrado, la GUI lo corrige a
+  `"mode": "local"` para que el worker no arranque con una referencia rota.
+- Al arrancar EC con un modelo por defecto inexistente, el worker avisa
+  `El modelo por defecto 'X' ya no existe. Se usa el modelo local.` y sigue con el local.
+
+**10.6 Volver a agregar lo borrado**
+
+- `AGREGAR RAPIDO` de nuevo y repetir el paso 10.1. Los modelos vuelven a la lista.
+- Sirve para probar si el ciclo borrar/agregar es entendible sin leer documentación.
+
+---
+
+## 11. Verificar el proyecto por dentro
 
 Desde el composer, con la GUI andando:
 
@@ -197,6 +254,7 @@ Desde el composer, con la GUI andando:
 /verify quick    solo la validacion de JSON
 /tab list        pestañas y límite activo
 /status          panel de estado (modelo, origen, motor, red)
+/diag            diagnóstico de proveedores: clave presente y modelo que responde
 ```
 
 Por consola, desde `ec-cli`:
@@ -205,17 +263,19 @@ Por consola, desde `ec-cli`:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Run-Tests.ps1
 ```
 
-Tiene que terminar en `608 PASS / 0 FAIL`.
+Tiene que terminar en `658 PASS / 0 FAIL`.
 
 ---
 
-## 11. Si algo falla
+## 12. Si algo falla
 
 1. `ec-cli/ec-gui-error.log`: excepciones de la GUI, con el nombre del control que falló.
 2. `ec-cli/audit.log`: comandos y resultados del lado del worker.
 3. `ec-cli/data/ui-state.json`: pestañas abiertas, `activeTabId` y proyectos. Se puede
    borrar para volver al estado limpio (se recrea solo; se pierden las pestañas).
 4. Las sesiones por pestaña viven en `ec-cli/sessions/tab-<id>.json`.
+5. `ec-cli/config/ec.config.json.bak`: copia de la última configuración guardada desde la
+   GUI. Si un borrado dejó el config raro, se puede copiar de vuelta a mano.
 
 Lo que conviene copiar al reportar: qué acción, qué se esperaba, qué salió, y las últimas
 líneas de esos dos logs.

@@ -3132,6 +3132,8 @@ namespace Estalingrado.EcCli
         private readonly Button apiRefreshButton;
         private readonly Button apiAddButton;
         private readonly Button apiRemoveButton;
+        private readonly Button apiClearButton;
+        private readonly Button apiRemoveProviderButton;
         private readonly Button apiNewProviderButton;
         private bool apiKeyVisible;
         private List<EcApiProviderInfo> apiProviders = new List<EcApiProviderInfo>();
@@ -3449,10 +3451,11 @@ namespace Estalingrado.EcCli
             TableLayoutPanel apiLeft = new TableLayoutPanel();
             apiLeft.Dock = DockStyle.Fill;
             apiLeft.ColumnCount = 1;
-            apiLeft.RowCount = 3;
+            apiLeft.RowCount = 4;
             apiLeft.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             apiLeft.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));
             apiLeft.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            apiLeft.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             apiLeft.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             apiLeft.BackColor = EcTheme.Surface;
             apiBody.Controls.Add(apiLeft, 0, 0);
@@ -3478,23 +3481,18 @@ namespace Estalingrado.EcCli
             apiModelListBox.HandleCreated += delegate { EcTheme.ApplyNativeDarkMode(apiModelListBox); };
             apiLeft.Controls.Add(apiModelListBox, 0, 1);
 
-            FlowLayoutPanel apiLeftButtons = new FlowLayoutPanel();
-            apiLeftButtons.Dock = DockStyle.Fill;
-            apiLeftButtons.FlowDirection = FlowDirection.LeftToRight;
-            apiLeftButtons.WrapContents = false;
-            apiLeftButtons.BackColor = EcTheme.Surface;
-
-            apiRemoveButton = EcControls.SecondaryButton("QUITAR MODELO");
-            apiRemoveButton.Size = new Size(110, 28);
-            apiRemoveButton.Font = new Font("Segoe UI Semibold", 7.5F);
-            apiRemoveButton.Margin = new Padding(0, 0, 8, 0);
-            apiRemoveButton.Click += delegate { RemoveApiModel(); };
-            apiLeftButtons.Controls.Add(apiRemoveButton);
+            // Fila 1: agregar (alta rapida y proveedor nuevo).
+            FlowLayoutPanel apiAddButtons = new FlowLayoutPanel();
+            apiAddButtons.Dock = DockStyle.Fill;
+            apiAddButtons.FlowDirection = FlowDirection.LeftToRight;
+            apiAddButtons.WrapContents = false;
+            apiAddButtons.BackColor = EcTheme.Surface;
 
             Button apiQuickAddButton = EcControls.PrimaryButton("AGREGAR RAPIDO");
-            apiQuickAddButton.Size = new Size(122, 28);
+            apiQuickAddButton.Size = new Size(118, 28);
             apiQuickAddButton.Font = new Font("Segoe UI Semibold", 7.5F);
-            apiQuickAddButton.Margin = new Padding(0, 0, 8, 0);
+            apiQuickAddButton.Margin = new Padding(0, 0, 6, 0);
+            apiQuickAddButton.AccessibleName = "Agregar modelos de un proveedor paso a paso";
             apiQuickAddButton.Click += delegate
             {
                 string selectedProvider = "";
@@ -3505,15 +3503,48 @@ namespace Estalingrado.EcCli
                 }
                 LoadApiProviders(selectedProvider);
             };
-            apiLeftButtons.Controls.Add(apiQuickAddButton);
+            apiAddButtons.Controls.Add(apiQuickAddButton);
 
             apiNewProviderButton = EcControls.SecondaryButton("NUEVO PROVEEDOR");
             apiNewProviderButton.Size = new Size(125, 28);
             apiNewProviderButton.Font = new Font("Segoe UI Semibold", 7.5F);
             apiNewProviderButton.Margin = new Padding(0, 0, 0, 0);
+            apiNewProviderButton.AccessibleName = "Agregar un proveedor API que no este en la lista";
             apiNewProviderButton.Click += delegate { AddApiProvider(); };
-            apiLeftButtons.Controls.Add(apiNewProviderButton);
-            apiLeft.Controls.Add(apiLeftButtons, 0, 2);
+            apiAddButtons.Controls.Add(apiNewProviderButton);
+            apiLeft.Controls.Add(apiAddButtons, 0, 2);
+
+            // Fila 2: quitar (un modelo, todos los modelos o el proveedor completo).
+            FlowLayoutPanel apiLeftButtons = new FlowLayoutPanel();
+            apiLeftButtons.Dock = DockStyle.Fill;
+            apiLeftButtons.FlowDirection = FlowDirection.LeftToRight;
+            apiLeftButtons.WrapContents = false;
+            apiLeftButtons.BackColor = EcTheme.Surface;
+
+            apiRemoveButton = EcControls.SecondaryButton("QUITAR MODELO");
+            apiRemoveButton.Size = new Size(106, 28);
+            apiRemoveButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiRemoveButton.Margin = new Padding(0, 0, 6, 0);
+            apiRemoveButton.AccessibleName = "Quitar el modelo seleccionado de la lista";
+            apiRemoveButton.Click += delegate { RemoveApiModel(); };
+            apiLeftButtons.Controls.Add(apiRemoveButton);
+
+            apiClearButton = EcControls.SecondaryButton("VACIAR MODELOS");
+            apiClearButton.Size = new Size(110, 28);
+            apiClearButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiClearButton.Margin = new Padding(0, 0, 6, 0);
+            apiClearButton.AccessibleName = "Quitar todos los modelos del proveedor seleccionado";
+            apiClearButton.Click += delegate { ClearApiModels(); };
+            apiLeftButtons.Controls.Add(apiClearButton);
+
+            apiRemoveProviderButton = EcControls.SecondaryButton("QUITAR PROVEEDOR");
+            apiRemoveProviderButton.Size = new Size(122, 28);
+            apiRemoveProviderButton.Font = new Font("Segoe UI Semibold", 7.5F);
+            apiRemoveProviderButton.Margin = new Padding(0, 0, 0, 0);
+            apiRemoveProviderButton.AccessibleName = "Quitar el proveedor y todos sus modelos";
+            apiRemoveProviderButton.Click += delegate { RemoveApiProvider(); };
+            apiLeftButtons.Controls.Add(apiRemoveProviderButton);
+            apiLeft.Controls.Add(apiLeftButtons, 0, 3);
 
             // Derecha: clave del proveedor, consulta del catalogo y alta del modelo.
             TableLayoutPanel apiRight = new TableLayoutPanel();
@@ -4051,6 +4082,9 @@ namespace Estalingrado.EcCli
                 apiModelListBox.Items.Clear();
                 if (apiRemoteModelCombo != null) { apiRemoteModelCombo.Items.Clear(); }
                 if (apiKeyBox != null) { apiKeyBox.Text = ""; }
+                apiRemoveButton.Enabled = false;
+                apiClearButton.Enabled = false;
+                apiRemoveProviderButton.Enabled = false;
                 apiTitleLabel.Text = "Modelos API - sin proveedores";
                 apiKeyStatusLabel.Text = "Clave: -";
                 apiStatusLabel.ForeColor = EcTheme.Warning;
@@ -4094,6 +4128,8 @@ namespace Estalingrado.EcCli
                 apiModelListBox.Items.Add(model.Id + "   " + EcApiConfig.FormatContext(model.Context) + flag);
             }
             apiRemoveButton.Enabled = provider.Models.Count > 0;
+            apiClearButton.Enabled = provider.Models.Count > 0;
+            apiRemoveProviderButton.Enabled = true;
         }
 
         /// <summary>Guarda la clave escrita en el campo de Configuracion.</summary>
@@ -4377,7 +4413,202 @@ namespace Estalingrado.EcCli
             }
             EcApiModelInfo model = provider.Models[index];
             provider.Models.RemoveAt(index);
-            SaveApiProviders("Modelo quitado: " + provider.Id + "/" + model.Id);
+            string message = "Modelo quitado: " + provider.Id + "/" + model.Id;
+            SaveApiProviders(message);
+            string recovery = RecoverFromRemovedModels(provider.Id, false);
+            if (recovery.Length > 0)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = message + ". " + recovery;
+            }
+        }
+
+        /// <summary>
+        /// Quita todos los modelos configurados del proveedor seleccionado. La clave
+        /// del proveedor no se toca: solo desaparecen los modelos del archivo, asi que
+        /// se pueden volver a agregar con AGREGAR RAPIDO.
+        /// </summary>
+        private void ClearApiModels()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null) { return; }
+            if (provider.Models.Count == 0)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = provider.Name + " no tiene modelos configurados.";
+                return;
+            }
+
+            int count = provider.Models.Count;
+            DialogResult answer = MessageBox.Show(this,
+                "Quitar los " + count + " modelos de " + provider.Name + "?\r\n\r\n" +
+                "Se borran de config/ec.config.json.\r\n" +
+                "La clave " + provider.ApiKeyEnv + " no se toca.\r\n" +
+                "Puedes volver a agregarlos con AGREGAR RAPIDO.",
+                "Vaciar modelos de " + provider.Name,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) { return; }
+
+            provider.Models.Clear();
+            string message = "Modelos borrados: " + provider.Id + " (" + count + ")";
+            SaveApiProviders(message);
+            string recovery = RecoverFromRemovedModels(provider.Id, false);
+            if (recovery.Length > 0)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = message + ". " + recovery;
+            }
+        }
+
+        /// <summary>
+        /// Quita el proveedor completo y todos sus modelos. La clave queda en el
+        /// entorno del usuario: se borra aparte con OLVIDAR CLAVE.
+        /// </summary>
+        private void RemoveApiProvider()
+        {
+            EcApiProviderInfo provider = SelectedApiProvider();
+            if (provider == null) { return; }
+
+            int count = provider.Models.Count;
+            DialogResult answer = MessageBox.Show(this,
+                "Quitar el proveedor " + provider.Name + "?\r\n\r\n" +
+                "Se borran el proveedor y sus " + count + " modelos de config/ec.config.json.\r\n" +
+                "La clave " + provider.ApiKeyEnv + " no se toca: borrala con OLVIDAR CLAVE si quer.",
+                "Quitar proveedor " + provider.Name,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) { return; }
+
+            string removedId = provider.Id;
+            apiProviders.Remove(provider);
+            apiProviderCombo.Items.Remove(provider);
+            apiRemoteModels.Remove(removedId);
+
+            if (apiProviderCombo.Items.Count > 0) { apiProviderCombo.SelectedIndex = 0; }
+            else { apiProviderCombo.SelectedIndex = -1; }
+
+            string message = "Proveedor quitado: " + removedId + " (" + count + " modelos)";
+            SaveApiProviders(message);
+            string recovery = RecoverFromRemovedModels(removedId, true);
+            if (recovery.Length > 0)
+            {
+                apiStatusLabel.ForeColor = EcTheme.Warning;
+                apiStatusLabel.Text = message + ". " + recovery;
+            }
+        }
+
+        /// <summary>
+        /// Cuando el modelo en uso desaparece hay que dejar el estado en algo valido:
+        /// el modelo por defecto del archivo puede apuntar a un id que ya no existe y
+        /// el worker seguiria usando el modelo viejo en memoria.
+        /// </summary>
+        private string RecoverFromRemovedModels(string providerId, bool providerDeleted)
+        {
+            string notes = "";
+
+            // 1. El archivo: si el modelo por defecto ya no existe, vuelve al modo local.
+            string mode = "";
+            string api = "";
+            string apiModel = "";
+            if (EcApiConfig.ReadDefaultProvider(out mode, out api, out apiModel))
+            {
+                bool broken = String.Equals(mode, "api", StringComparison.OrdinalIgnoreCase) &&
+                              !String.IsNullOrWhiteSpace(apiModel) &&
+                              !DefaultApiModelExists(api, apiModel);
+                if (broken)
+                {
+                    string error = "";
+                    string newApi = providerDeleted ? "" : api;
+                    if (EcApiConfig.UpdateDefaultProvider("local", newApi, "", out error))
+                    {
+                        notes = "El modelo por defecto quedo sin modelo y vuelvo al local.";
+                    }
+                    else
+                    {
+                        notes = "No se pudo corregir el modelo por defecto: " + error;
+                    }
+                }
+            }
+
+            // 2. El worker: si el modelo activo desaparecio, se cambia a uno disponible.
+            if (!IsActiveModelFrom(providerId)) { return notes; }
+
+            string fallback = FindFallbackModelId();
+            if (fallback.Length == 0)
+            {
+                if (notes.Length > 0) { notes += " "; }
+                notes += "El modelo en uso se elimino. Elige uno nuevo con Ctrl+K.";
+                return notes;
+            }
+            if (parentForm.QueueCommand("/model " + fallback))
+            {
+                if (notes.Length > 0) { notes += " "; }
+                notes += "El modelo en uso se elimino y se Cambio a " + fallback + ".";
+            }
+            else
+            {
+                if (notes.Length > 0) { notes += " "; }
+                notes += "El modelo en uso se elimino. Escribe /model " + fallback + " para cambiar.";
+            }
+            return notes;
+        }
+
+        /// <summary>True si el modelo por defecto guardado todavia existe en la configuracion.</summary>
+        private bool DefaultApiModelExists(string providerId, string modelId)
+        {
+            string shortId = modelId;
+            string prefix = (providerId ?? "") + "/";
+            if (!String.IsNullOrEmpty(providerId) && shortId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                shortId = shortId.Substring(prefix.Length);
+            }
+            foreach (EcApiProviderInfo provider in apiProviders)
+            {
+                if (!String.Equals(provider.Id, providerId, StringComparison.OrdinalIgnoreCase)) { continue; }
+                foreach (EcApiModelInfo model in provider.Models)
+                {
+                    if (String.Equals(model.Id, shortId, StringComparison.OrdinalIgnoreCase)) { return true; }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>True si el modelo que esta usando el worker pertenece a ese proveedor.</summary>
+        private bool IsActiveModelFrom(string providerId)
+        {
+            string active = parentForm == null ? "" : parentForm.ActiveModelForSettings;
+            if (String.IsNullOrWhiteSpace(active) || String.IsNullOrWhiteSpace(providerId)) { return false; }
+            return active.StartsWith(providerId + "/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Busca un modelo de repuesto: primero uno local (siempre disponible) y si
+        /// no hay, cualquier modelo API que siga configurado.
+        /// </summary>
+        private string FindFallbackModelId()
+        {
+            try
+            {
+                foreach (EcModelEntry entry in ModelPickerForm.ReadAvailableModels())
+                {
+                    if (entry.Kind == "local") { return entry.Id; }
+                }
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("ApiFallbackModel", ex);
+            }
+            foreach (EcApiProviderInfo provider in apiProviders)
+            {
+                foreach (EcApiModelInfo model in provider.Models)
+                {
+                    return provider.Id + "/" + model.Id;
+                }
+            }
+            return "";
         }
 
         /// <summary>Agrega un proveedor API nuevo (id, nombre, baseUrl y variable de clave).</summary>

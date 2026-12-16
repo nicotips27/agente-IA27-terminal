@@ -1292,7 +1292,24 @@ function Start-ECRepl {
         }
 
         # Modo API: no hay proceso local, solo se fija el runtime.
-        if ($requestedApi -or ($config.provider.mode -and [string]$config.provider.mode -ieq 'api' -and -not $Model)) {
+        $useApi = $false
+        if ($requestedApi) {
+            $useApi = $true
+        }
+        elseif ($config.provider.mode -and [string]$config.provider.mode -ieq 'api' -and -not $Model) {
+            $defaultApiId = [string]$config.provider.apiModel
+            if (Test-ECDefaultApiModelUsable -Config $config) {
+                $useApi = $true
+            }
+            else {
+                # El modelo por defecto fue borrado desde la GUI: se cae al local.
+                Write-ECColor ("[!] El modelo por defecto '{0}' ya no existe. Se usa el modelo local." -f $defaultApiId) $config.theme.warning
+                $config.provider.mode = 'local'
+                $config.provider.apiModel = ''
+            }
+        }
+
+        if ($useApi) {
             if ($requestedApi) {
                 [void](Set-ECApiModel -ModelId ([string]$requestedApi.Id) -Config $config)
             }

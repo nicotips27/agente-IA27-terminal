@@ -970,10 +970,12 @@ ec-cli/
   scripts/Build-Launcher.ps1    Compila EC.exe + EC.GUI.exe + icono con csc.exe
   scripts/New-ECIcon.ps1        Diseno y escritura del icono .ico multi-tamano
   docs/screenshots/interfaz.png  Captura de la interfaz grafica en modo oscuro
+  docs/screenshots/config-modelos-api.png  Captura de la pestana Modelos API
   scripts/Install-EC-Shortcut.ps1  Accesos directos gráfico y consola
   scripts/Check-Environment.ps1
   scripts/ec_browser.py            Driver Python de la herramienta browser (Playwright/Brave, sesion persistente)
-  tests/Run-Tests.ps1           608 pruebas, sin dependencias externas
+  tests/Run-Tests.ps1           658 pruebas, sin dependencias externas
+  tests/EcApiConfigHarness.cs    Harness C# que ejercita el catalogo de modelos API
   bin/                          Motor portable (ignorado por git)
   models/                       Modelos GGUF (ignorado por git)
   data/                         Sesiones, bitácora, estado de UI, snapshots y conocimiento (ignorado por git)
@@ -992,7 +994,7 @@ Más detalles en [ARQUITECTURA.md](docs/ARQUITECTURA.md), [SEGURIDAD.md](docs/SE
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **608 PASS / 0 FAIL**. Incluye controles offline de SSRF,
+La suite actual fue verificada con **658 PASS / 0 FAIL**. Incluye controles offline de SSRF,
 confirmación y cancelación web, redacción de auditoría, no herencia de claves, comportamiento de
 `/network`, RAG local (normalización, deduplicación, límites, atribución, validación remota y escapado
 del delimitador), una descarga simulada de extremo a extremo, validaciones offline de la herramienta
@@ -1001,7 +1003,10 @@ persistente y paso correcto del script al intérprete) y del agente `router` (pe
 y prohibición de cracking WiFi). También cubre las capacidades de OpenCode V2: descubrimiento de
 `AGENTS.md`/`CLAUDE.md`, comandos Markdown personalizados, skills bajo demanda, permisos finos
 `allow`/`ask`/`deny`, adjuntos `@archivo`, shell local `!comando`, compactación de contexto,
-snapshots con `/undo` y `/redo`, subagentes y los atajos de la GUI. La compilación de ambos lanzadores
+snapshots con `/undo` y `/redo`, subagentes y los atajos de la GUI. El catálogo de modelos API
+también está cubierto con un harness en C# que compila y ejecuta el código real de la GUI
+sobre una copia del config: parcheo del modelo por defecto, borrado masivo de los modelos de
+un proveedor y borrado del proveedor completo. La compilación de ambos lanzadores
 también fue verificada con `Build-Launcher.ps1`; la
 variante de verificación sin icono y con salidas temporales usa:
 
