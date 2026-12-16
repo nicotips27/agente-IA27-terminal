@@ -35,28 +35,7 @@
           "name": "Qwen3 Coder",
           "context": 262144,
           "tools": true,
-          "license": "revisar terminos en openrouter.ai"
-        },
-        {
-          "id": "qwen/qwen-2.5-coder-32b-instruct",
-          "name": "Qwen 2.5 Coder 32B",
-          "context": 32768,
-          "tools": true,
           "license": "Apache-2.0"
-        },
-        {
-          "id": "deepseek/deepseek-chat-v3-0324",
-          "name": "DeepSeek Chat V3",
-          "context": 163840,
-          "tools": true,
-          "license": "revisar terminos en openrouter.ai"
-        },
-        {
-          "id": "meta-llama/llama-3.3-70b-instruct",
-          "name": "Llama 3.3 70B Instruct",
-          "context": 131072,
-          "tools": true,
-          "license": "Llama 3.3 Community License"
         },
         {
           "id": "minimax/minimax-m3.1-flash",
@@ -64,6 +43,41 @@
           "context": 1048576,
           "tools": true,
           "license": "revisar terminos en openrouter.ai"
+        },
+        {
+          "id": "qwen/qwen3.5-flash-02-23",
+          "name": "Qwen3 Flash",
+          "context": 262144,
+          "tools": true,
+          "license": "Apache-2.0"
+        },
+        {
+          "id": "google/gemini-2.5-flash-lite",
+          "name": "Gemini 2.5 Flash Lite",
+          "context": 1048576,
+          "tools": true,
+          "license": "Google AI Terms"
+        },
+        {
+          "id": "openai/gpt-4.1-mini",
+          "name": "GPT-4.1 Mini",
+          "context": 1048576,
+          "tools": true,
+          "license": "OpenAI Terms"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4.5",
+          "name": "Claude Sonnet 4.5",
+          "context": 200000,
+          "tools": true,
+          "license": "Anthropic Terms"
+        },
+        {
+          "id": "mistralai/mistral-small-3.1-24b-instruct",
+          "name": "Mistral Small 3.1",
+          "context": 131072,
+          "tools": true,
+          "license": "Apache-2.0"
         }
       ]
     },

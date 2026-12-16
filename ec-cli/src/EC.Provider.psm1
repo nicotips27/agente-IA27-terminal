@@ -523,9 +523,106 @@ function Set-ECLocalModel {
     return (Start-ECProvider -Config $Config -ModelPath $ModelPath)
 }
 
+function Test-ECProviderConnectivity {
+    param(
+        [string]$ProviderId = '',
+        [object]$Config = (Get-ECConfig)
+    )
+
+    $results = @()
+    $testMessage = @{ role = 'user'; content = 'ok' }
+
+    foreach ($provider in @(Get-ECApiProviders -Config $Config)) {
+        if ($ProviderId -and ($provider.Id -ine $ProviderId)) { continue }
+
+        $hasKey = Test-ECApiKeyAvailable -ApiKeyEnv $provider.ApiKeyEnv -Config $Config
+        $keyStatus = if ($hasKey) { 'present' } else { 'missing' }
+
+        $modelTests = @()
+        $testModels = $provider.Models | Select-Object -First 3
+
+        foreach ($model in $testModels) {
+            $statusCode = 'N/A'
+            $isAvailable = $false
+
+            try {
+                $body = [pscustomobject]@{
+                    model       = "$($provider.Id)/$($model.Id)"
+                    messages    = @($testMessage)
+                    max_tokens  = 4
+                    temperature = 0
+                }
+                $json = $body | ConvertTo-Json -Depth 10 -Compress
+                $payload = [System.Text.Encoding]::UTF8.GetBytes($json)
+
+                $request = [System.Net.HttpWebRequest]::Create("$($provider.BaseUrl)/chat/completions")
+                $request.Method = 'POST'
+                $request.ContentType = 'application/json'
+                $request.ContentLength = $payload.Length
+                $request.Timeout = 15000
+
+                if ($provider.Id -ieq 'openrouter') {
+                    [void]$request.Headers.Add('HTTP-Referer', 'https://github.com/nicotips27/agente-IA27-terminal')
+                    [void]$request.Headers.Add('X-Title', 'EC CLI')
+                }
+
+                if ($hasKey) {
+                    $key = Get-ECApiKey -ApiKeyEnv $provider.ApiKeyEnv
+                    [void]$request.Headers.Add('Authorization', "Bearer $key")
+                }
+
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+                $request.ContentLength = $bytes.Length
+                $stream = $request.GetRequestStream()
+                $stream.Write($bytes, 0, $bytes.Length)
+                $stream.Close()
+
+                try {
+                    $response = $request.GetResponse()
+                    $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+                    $content = $reader.ReadToEnd()
+                    $response.Close()
+
+                    $statusCode = $response.StatusCode
+                    if ($statusCode -eq 200) {
+                        $j = $content | ConvertFrom-Json -ErrorAction SilentlyContinue
+                        if ($j.choices -and $j.choices[0].message) {
+                            $isAvailable = $true
+                        }
+                    }
+                }
+                catch [System.Net.WebException] {
+                    if ($_.Exception.Response) {
+                        $statusCode = [int]$_.Exception.Response.StatusCode
+                    }
+                }
+            }
+            catch { }
+
+            $modelTests += [pscustomobject]@{
+                Model       = $model.Id
+                StatusCode  = $statusCode
+                Available   = $isAvailable
+            }
+        }
+
+        $results += [pscustomobject]@{
+            Provider    = $provider.Id
+            Name        = $provider.Name
+            BaseUrl     = $provider.BaseUrl
+            ApiKeyEnv   = $provider.ApiKeyEnv
+            KeyStatus   = $keyStatus
+            Models      = $modelTests
+        }
+    }
+
+    return @($results)
+}
+
 Export-ModuleMember -Function @(
     'Start-ECProvider', 'Stop-ECProvider', 'Set-ECProviderModel', 'Set-ECLocalModel',
     'Get-ECProviderStatus', 'Invoke-ECChat',
     'Get-ECApiProviders', 'Get-ECApiProvider', 'Resolve-ECApiModel',
-    'Get-ECApiKey', 'Test-ECApiKeyAvailable', 'Set-ECApiModel'
+    'Get-ECApiKey', 'Test-ECApiKeyAvailable', 'Set-ECApiModel',
+    'Test-ECProviderConnectivity'
 )
