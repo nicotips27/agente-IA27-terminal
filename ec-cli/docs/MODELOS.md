@@ -103,6 +103,10 @@ Los modelos remotos se administran desde **Configuración → Modelos API** (o d
    real de modelos del proveedor.
 4. Elegí el ID en el combo (o escribilo), completá nombre y contexto, y pulsá **AGREGAR MODELO**.
 5. **QUITAR MODELO** borra el modelo elegido de la lista de configurados.
+6. **VACIAR MODELOS** borra **todos** los modelos del proveedor seleccionado. Pide confirmación
+   con la cantidad; el botón por defecto es **No**.
+7. **QUITAR PROVEEDOR** elimina el proveedor completo con todos sus modelos. La clave sigue
+   en el perfil de Windows; se borra aparte con **OLVIDAR CLAVE**.
 
 Para el camino más corto, usá **AGREGAR RAPIDO**: asistente de 3 pasos (proveedor → clave →
 modelos) con búsqueda y selección múltiple. Trae NVIDIA, OpenRouter, Groq, OpenAI, DeepSeek,
@@ -116,6 +120,15 @@ worker la vea sin reiniciar.
 
 Un modelo configurado que el proveedor ya no lista queda marcado como
 `(el proveedor ya no lo lista)` al lado de su ID.
+
+### Qué pasa si el modelo borrado era el que está en uso
+
+- La GUI cambia sola a un modelo local y avisa: `El modelo en uso se eliminó y se Cambió a local/...`.
+- Si el worker está ocupado, avisa: `Escribe /model local/... para cambiar`.
+- Si el modelo por defecto de `config/ec.config.json` era el borrado, la GUI lo corrige a
+  `"mode": "local"` para que el worker no arranque con una referencia rota.
+- Al arrancar EC con un modelo por defecto inexistente, el worker avisa
+  `El modelo por defecto 'X' ya no existe. Se usa el modelo local.` y sigue con el local.
 
 Cambiar de modelo reinicia solamente el `llama-server` local; no cierra la consola. Si el modelo
 nuevo falla al iniciar, EC CLI intenta restaurar el modelo anterior.
@@ -210,7 +223,7 @@ Las pruebas de conocimiento crean un corpus e índice temporales:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **274 PASS / 0 FAIL**. Para comprobar el binario y el modelo
+La suite actual fue verificada con **658 PASS / 0 FAIL**. Para comprobar el binario y el modelo
 seleccionados en la máquina:
 
 ```powershell
