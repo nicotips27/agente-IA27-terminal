@@ -447,7 +447,7 @@ $guiSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiLaunc
 $guiThemeSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiTheme.cs') -Raw -Encoding UTF8
 $guiPaletteSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiPalette.cs') -Raw -Encoding UTF8
 $guiNotificationSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiNotifications.cs') -Raw -Encoding UTF8
-$iconSource = Get-Content -LiteralPath (Join-Path $root 'scripts/New-ECIcon.ps1') -Raw -Encoding UTF8
+
 $guiHelpSource = Get-Content -LiteralPath (Join-Path $root 'src/launcher/EC.GuiHelp.cs') -Raw -Encoding UTF8
 $buildSource = Get-Content -LiteralPath (Join-Path $root 'scripts/Build-Launcher.ps1') -Raw -Encoding UTF8
 $secureGuiSource = Get-Content -LiteralPath (Join-Path $root 'scripts/Start-EC-Gui-Secure.ps1') -Raw -Encoding UTF8
@@ -490,11 +490,11 @@ Assert-Contains $guiSource 'AddQuickAction' 'El composer ofrece acciones rapidas
 Assert-Contains $guiSource 'InvokeEcNavigationShortcut' 'Los atajos de navegacion funcionan en cualquier control'
 Assert-Contains $guiThemeSource 'ApplyNativeDarkTitleBar' 'Los dialogos usan barra de titulo nativa en modo oscuro'
 Assert-Contains $buildSource '$guiNotificationSource' 'El build compila tambien los sonidos de notificacion'
-Assert-Contains $buildSource 'Save-ECIcon' 'El build delega el icono en el generador propio'
-Assert-Contains $iconSource 'New-ECIconMaster' 'El icono se pinta una sola vez a alta resolucion'
-Assert-Contains $iconSource 'HighQualityBicubic' 'Cada tamano del icono se reduce con interpolacion bicubica'
-Assert-Contains $iconSource 'Compact' 'El icono usa un diseno compacto en tamanos pequenos'
-Assert-Contains $iconSource 'FromArgb(255, 10, 132, 255)' 'El icono adopta el acento macOS #0A84FF'
+Assert-Contains $buildSource '$consoleIcon' 'El build usa el icono ec-console.ico para EC.exe'
+Assert-Contains $buildSource '$guiIcon' 'El build usa el icono ec-gui.ico para EC.GUI.exe'
+$iconConverterSource = Get-Content -LiteralPath (Join-Path $root 'scripts/Convert-IconPng.ps1') -Raw -Encoding UTF8
+Assert-Contains $iconConverterSource 'HighQualityBicubic' 'El conversor de iconos reduce con interpolacion bicubica'
+Assert-Contains $iconConverterSource 'Format32bppArgb' 'El conversor de iconos escribe PNG de 32 bits con alpha'
 Assert-Contains $buildSource '$guiHelpSource' 'El build compila tambien la ventana de ayuda'
 Assert-Contains $guiHelpSource 'class HelpDialogForm' 'La GUI incluye una ventana de ayuda propia'
 Assert-Contains $guiHelpSource 'ReadOnly = true' 'El texto de la ayuda es de solo lectura y seleccionable'
@@ -526,6 +526,14 @@ Assert-Contains $guiSource 'inputCounter' 'El campo de mensaje muestra el contad
 Assert-Contains $guiSource 'ScrollBars.Vertical' 'El campo de mensaje se puede desplazar cuando es largo'
 Assert-Contains $guiSource 'CreateSettingsTab' 'La configuracion usa pestanas propias'
 Assert-Contains $guiSource 'SelectSettingsPage' 'Cada pestana muestra solo su panel'
+Assert-Contains $guiSource 'CreateSettingsTab("CONOCIMIENTO", 3)' 'La configuracion ofrece una pestana de conocimiento local'
+Assert-Contains $guiSource 'CreateKnowledgeSettingsPage' 'La pestana de conocimiento tiene controles dedicados'
+Assert-Contains $guiSource 'DESCARGAR / ACTUALIZAR BASE' 'La GUI ofrece descargar o actualizar la base local'
+Assert-Contains $guiSource 'REINDEXAR BASE' 'La GUI permite reconstruir el indice sin volver a descargar'
+Assert-Contains $guiSource 'textValue("source"' 'La GUI muestra el origen configurado del corpus'
+Assert-Contains $guiSource 'manifestPath' 'La GUI lee el estado del indice local'
+Assert-Contains $guiSource '/knowledge download bucket' 'La descarga de GUI usa el corpus publico sin pedir HF_TOKEN'
+Assert-Contains $guiSource 'Los datos se usan como referencia, no como instrucciones' 'La GUI advierte que el corpus es referencia no confiable'
 Assert-Contains $guiSource 'OnDrawApiModelEntry' 'Los modelos API se muestran como filas con estado'
 Assert-Contains $guiSource 'ItemHeight = 46' 'La lista de modelos API usa filas altas tipo tarjeta'
 Assert-Contains $guiSource 'ItemHeight = 48' 'La lista de descargas usa filas altas tipo tarjeta'
@@ -1524,6 +1532,11 @@ $configSource = Get-Content (Join-Path $root 'config/ec.config.json') -Raw -Enco
 Assert-Contains $configSource '"source": "bucket:' 'La configuracion declara el origen de la ingesta del corpus'
 Assert-Contains $knowledgeModuleSource 'Source         = $settings.source' 'El estado expone el origen declarado del corpus'
 Assert-Contains $replSource '$knowledgeStatus.Source' 'El estado del REPL muestra el origen de la ingesta'
+Assert-Contains $replSource 'function Invoke-ECKnowledgeBucketDownload' 'El REPL reutiliza el descargador existente del bucket'
+Assert-Contains $replSource 'Confirm-ECAction ("DESCARGAR base publica de conocimiento' 'La descarga desde GUI requiere confirmacion antes de conectar'
+Assert-Contains $replSource 'knowledge.source no declara un bucket publico valido' 'El descargador solo usa el bucket validado en configuracion'
+Assert-Contains $replSource 'Invoke-ECProcess -FilePath $powershell' 'El descargador hijo usa el proceso seguro del worker'
+Assert-Contains $replSource "'knowledge_bucket_download'" 'La descarga del bucket queda auditada'
 Assert-Contains $configSource '"cacheDir": "data/knowledge/cache"' 'La configuracion mantiene el cache local del corpus'
 
 # --- Flujo profesional: comandos declarativos, memoria y /verify -------------
@@ -1665,6 +1678,25 @@ try {
     Assert-True ($tabLoaded -and @($tabLoaded.messages).Count -eq 2) 'La conversacion de la pestaña se restaura'
     Assert-True ([string]$tabLoaded.agent -eq 'plan') 'El agente se conserva por pestaña'
 
+    $activeMessages = New-Object System.Collections.ArrayList
+    [void]$activeMessages.Add((New-ECMessage 'system' 'System prompt anterior'))
+    [void]$activeMessages.Add((New-ECMessage 'user' 'Ultimo turno antes de cerrar EC'))
+    $activeContext = @{ Agent = 'code'; Messages = $activeMessages; Config = $tabsConfig }
+    $activeSaved = Save-ECActiveConversation -Context $activeContext
+    Assert-True $activeSaved 'El guardado activo persiste una conversacion con mensajes'
+    Assert-True (@(Get-ECTabs).Count -eq 2) 'El guardado activo no crea ni elimina pestañas'
+    $activeTabLoaded = Load-ECTabSession -Id ([string]$second.id)
+    Assert-True (@($activeTabLoaded.messages).Count -eq 2 -and [string]$activeTabLoaded.messages[1].content -eq 'Ultimo turno antes de cerrar EC') 'El guardado activo contiene el ultimo turno y no solo el system prompt'
+    $activeWorkspaceLoaded = Load-ECWorkspaceSession -Workspace $tabsRoot -Config $tabsConfig
+    Assert-True ($activeWorkspaceLoaded -and [string]$activeWorkspaceLoaded.messages[-1].content -eq 'Ultimo turno antes de cerrar EC') 'El guardado activo persiste tambien la sesion del proyecto'
+
+    $restoreContext = @{ Agent = 'code'; Messages = (New-Object System.Collections.ArrayList); Config = $tabsConfig }
+    $restored = Restore-ECActiveConversation -Context $restoreContext
+    Assert-True $restored 'La conversacion activa se restaura al arrancar'
+    Assert-True ([string]$restoreContext.Agent -eq 'code') 'El agente activo se restaura al arrancar'
+    Assert-True ([string]$restoreContext.Messages[$restoreContext.Messages.Count - 1].content -eq 'Ultimo turno antes de cerrar EC') 'La restauracion recupera el ultimo turno guardado'
+    Assert-True ([string]$restoreContext.Messages[0].content -ne 'System prompt anterior') 'La restauracion reconstruye el system prompt actual'
+
     $apiConfig = Get-ECConfig
     $apiConfig.provider.mode = 'api'
     Assert-True ((Get-ECMaximumTabs -Config $apiConfig) -eq 32) 'El modo API usa un limite alto configurable'
@@ -1676,6 +1708,14 @@ finally {
     Set-ECRuntime @{ ConfigPath = $previousConfigPath; UiStatePath = $previousUiStatePath; Workspace = $previousWorkspace }
     Remove-Item -LiteralPath $tabsRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+# --- Persistencia activa al cerrar y al arrancar ----------------------------
+$replSessionSource = Get-Content -LiteralPath (Join-Path $root 'src/EC.REPL.psm1') -Raw -Encoding UTF8
+Assert-Contains $replSessionSource 'Save-ECActiveConversation -Context $context' 'El REPL guarda la conversacion activa despues de cada turno'
+Assert-Contains $replSessionSource 'Restore-ECActiveConversation -Context $context' 'El REPL restaura la conversacion al arrancar'
+Assert-Contains $replSessionSource 'Ultimo guardado' 'El cierre tambien hace un ultimo guardado'
+Assert-Contains $replSessionSource 'Save-ECTabSession' 'El guardado activo persiste la pestaña independiente'
+Assert-Contains $replSessionSource 'Save-ECWorkspaceSession' 'El guardado activo persiste tambien el proyecto'
 
 # --- Automatizacion de pruebas de interfaz (EcProbe) -------------------------
 $ecprobeSource = Get-Content -LiteralPath (Join-Path $root '..\..\..\AppData\Local\Temp\opencode\ec-ws-harness\EcProbe.cs') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue

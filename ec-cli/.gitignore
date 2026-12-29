@@ -13,6 +13,9 @@ EC.exe
 EC.GUI.exe
 src/launcher/ec.ico
 
+# Instaladores generados (se regeneran con scripts/Build-Installer.ps1)
+dist/
+
 # Copias de seguridad que genera EcApiConfig.SaveProviders
 config/*.bak
 

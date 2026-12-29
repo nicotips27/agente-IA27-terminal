@@ -1,4 +1,4 @@
-# Build-Launcher.ps1 - Compila EC.exe (lanzador nativo) e icono de marca.
+# Build-Launcher.ps1 - Compila EC.exe y EC.GUI.exe con sus iconos de marca.
 # Usa csc.exe incluido en Windows: no requiere instalar nada.
 [CmdletBinding()]
 param(
@@ -20,9 +20,6 @@ function Find-ECCompiler {
     }
     return $null
 }
-
-# El diseno del icono vive en scripts/New-ECIcon.ps1 (supermuestreo + squircle macOS).
-. (Join-Path $PSScriptRoot 'New-ECIcon.ps1')
 
 $csc = Find-ECCompiler
 if (-not $csc) { throw 'No se encontro csc.exe (necesitas .NET Framework 4.x, presente en Windows 10/11).' }
@@ -52,7 +49,15 @@ if (-not (Test-Path -LiteralPath $guiApiQuickAddSource)) { throw "Falta el codig
 
 if (-not $Output) { $Output = Join-Path $root 'EC.exe' }
 if (-not $GuiOutput) { $GuiOutput = Join-Path $root 'EC.GUI.exe' }
-$iconPath = Join-Path $root 'src/launcher/ec.ico'
+
+# Iconos de marca: PNG fuente en imagenes/iconos, convertidos con Convert-IconPng.ps1.
+# ec-console.ico = "Ícono de terminal azul.png" (EC.exe consola)
+# ec-gui.ico     = "EC-CLI-icon.png" (EC.GUI.exe grafica)
+$consoleIcon = Join-Path $root 'src/launcher/ec-console.ico'
+$guiIcon = Join-Path $root 'src/launcher/ec-gui.ico'
+foreach ($required in @($consoleIcon, $guiIcon)) {
+    if (-not (Test-Path -LiteralPath $required)) { throw "Falta el icono: $required (genera con scripts/Convert-IconPng.ps1)" }
+}
 
 function Invoke-ECCompilation {
     param(
@@ -60,13 +65,14 @@ function Invoke-ECCompilation {
         [string]$OutputPath,
         [string]$Target,
         [string[]]$References = @(),
+        [string]$IconPath = '',
         [string]$Label = 'lanzador'
     )
 
     $arguments = @('/nologo', "/target:$Target", '/platform:anycpu', '/optimize+')
     $arguments += "/out:$OutputPath"
     foreach ($reference in $References) { $arguments += "/r:$reference" }
-    if ((-not $NoIcon) -and (Test-Path -LiteralPath $iconPath)) { $arguments += "/win32icon:$iconPath" }
+    if ((-not $NoIcon) -and $IconPath -and (Test-Path -LiteralPath $IconPath)) { $arguments += "/win32icon:$IconPath" }
     foreach ($source in $SourcePath) { $arguments += $source }
 
     Write-Host "  Compilando $Label..."
@@ -80,15 +86,10 @@ function Invoke-ECCompilation {
 }
 
 Write-Host '=== EC CLI - Compilando lanzadores ==='
-if (-not $NoIcon) {
-    Write-Host '  Generando icono de marca...'
-    Save-ECIcon -Path $iconPath
-}
-
 Write-Host "  Compilador: $csc"
 # Primero la consola: un error de la GUI no debe inutilizar EC.exe.
-Invoke-ECCompilation -SourcePath @($consoleSource) -OutputPath $Output -Target 'exe' -Label 'EC.exe (consola)'
-Invoke-ECCompilation -SourcePath @($guiSource, $guiThemeSource, $guiPaletteSource, $guiNotificationSource, $guiHelpSource, $guiModelsSource, $guiWorkspacesSource, $guiAgentsSource, $guiApiModelsSource, $guiApiQuickAddSource) -OutputPath $GuiOutput -Target 'winexe' -References @('System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll') -Label 'EC.GUI.exe (grafica)'
+Invoke-ECCompilation -SourcePath @($consoleSource) -OutputPath $Output -Target 'exe' -IconPath $consoleIcon -Label 'EC.exe (consola)'
+Invoke-ECCompilation -SourcePath @($guiSource, $guiThemeSource, $guiPaletteSource, $guiNotificationSource, $guiHelpSource, $guiModelsSource, $guiWorkspacesSource, $guiAgentsSource, $guiApiModelsSource, $guiApiQuickAddSource) -OutputPath $GuiOutput -Target 'winexe' -References @('System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll') -IconPath $guiIcon -Label 'EC.GUI.exe (grafica)'
 
 foreach ($artifact in @($Output, $GuiOutput)) {
     if (-not (Test-Path -LiteralPath $artifact)) { throw "No se genero el ejecutable: $artifact" }

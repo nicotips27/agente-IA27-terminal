@@ -29,16 +29,17 @@ caso está en [PRUEBAS-GUI.md](docs/PRUEBAS-GUI.md).*
   requiere una confirmación explícita. `/network off` las deshabilita para la sesión.
 - El contenido devuelto por Internet se trata como **dato no confiable**, nunca como instrucciones
   del usuario o del sistema.
-- **La base de conocimiento es local.** EC CLI puede descargar de forma selectiva el dataset
-  `Vyber07/cyber-security` desde Hugging Face, indexarlo y recuperar fragmentos para preguntas de
-  seguridad. Esta ingesta es explícita, requiere confirmación y no cambia dónde se ejecuta la
-  inferencia.
+- **La base de conocimiento es local.** En Configuración → `CONOCIMIENTO` se puede descargar el
+  corpus defensivo público configurado en `knowledge.source`, revisar el estado y reindexar la caché.
+  La descarga pide confirmación, aplica filtros y límites del proyecto, y no necesita HF_TOKEN. El
+  comando `/knowledge download` conserva además la ruta opcional al dataset gated de Hugging Face,
+  que sí requiere token.
 - Los fragmentos recuperados se tratan igual que contenido externo: son **datos no confiables**, no
   instrucciones, y el modelo debe responder en español citando su `source`.
 - EC CLI no es una aplicación «sin conexión absoluta»: el instalador descarga el motor y el modelo,
   `/network test` realiza una prueba de conectividad contra la URL de estado configurada, las
-  herramientas web consultan los proveedores elegidos cuando están habilitadas y la ingesta
-  explícita de conocimiento usa `/knowledge download` contra Hugging Face.
+  herramientas web consultan los proveedores elegidos cuando están habilitadas y la ingesta de
+  conocimiento usa el bucket público desde Configuración o el dataset gated con `/knowledge download`.
 - `run_command`, `run_powershell` y `run_python` ejecutan programas con sus capacidades de red y no
   viven en un sandbox de red. Los comandos de red permitidos y nmap se rigen por `security.*`, no
   por la política web.
@@ -169,13 +170,13 @@ Genera:
 
 - `EC.exe`: lanzador de consola.
 - `EC.GUI.exe`: interfaz WinForms.
-- `src/launcher/ec.ico`: icono multi-tamaño (16 a 256 px) generado por `scripts/New-ECIcon.ps1`.
+- `src/launcher/ec-console.ico`: icono de `EC.exe`, convertido desde
+  `imagenes/iconos/Ícono de terminal azul.png`.
+- `src/launcher/ec-gui.ico`: icono de `EC.GUI.exe`, convertido desde
+  `imagenes/iconos/EC-CLI-icon.png`.
 
-El icono sigue el tema oscuro de la GUI: squircle gris grafito con degradado, anillo en el acento
-azul macOS (`#0A84FF` a `#5AC8FA`) y un prompt `>_` dibujado vectorialmente. Se pinta una sola vez
-a 1024 px y se reduce con interpolación bicúbica, así 16 px se ve tan limpio como 256 px. Por
-debajo de 48 px el diseño cambia a un chevrón único y grueso, que es lo único que se lee a ese
-tamaño. No depende de ninguna fuente instalada.
+Los `.ico` multi-tamaño (16 a 256 px) se generan con `scripts/Convert-IconPng.ps1` a partir de los
+PNG fuente de `imagenes/iconos/`. Si cambias un PNG, vuelve a ejecutar el conversor y recompila.
 
 Para crear o actualizar los accesos directos del escritorio:
 
@@ -561,7 +562,8 @@ Ejemplos:
 /network test                      prueba conectividad con la URL de estado
 /knowledge status                  muestra el estado del dataset y del indice local
 /knowledge search SQL injection    busca fragmentos citados en la base local
-/knowledge download                descarga la seleccion configurada, con confirmacion
+/knowledge download                descarga el dataset gated de Hugging Face (requiere token)
+/knowledge download bucket         descarga la fuente publica configurada, con confirmacion
 /knowledge reindex                 reconstruye el indice desde la cache local
 /commands                          lista comandos integrados y personalizados
 /skills                            lista los skills disponibles y su descripcion
@@ -967,14 +969,14 @@ ec-cli/
   scripts/Start-EC-Gui-Secure.ps1  Inicia la GUI con token temporal oculto
   scripts/Descargar-Conocimiento.ps1  Descarga guiada, indice y resumen final
   scripts/Descargar-Corpus-Bucket.ps1 Ingesta desde bucket publico: rutas, dedup e indice
-  scripts/Build-Launcher.ps1    Compila EC.exe + EC.GUI.exe + icono con csc.exe
-  scripts/New-ECIcon.ps1        Diseno y escritura del icono .ico multi-tamano
+  scripts/Build-Launcher.ps1    Compila EC.exe + EC.GUI.exe con csc.exe
+  scripts/Convert-IconPng.ps1   Convierte los PNG de imagenes/iconos a .ico multi-tamano
   docs/screenshots/interfaz.png  Captura de la interfaz grafica en modo oscuro
   docs/screenshots/config-modelos-api.png  Captura de la pestana Modelos API
   scripts/Install-EC-Shortcut.ps1  Accesos directos gráfico y consola
   scripts/Check-Environment.ps1
   scripts/ec_browser.py            Driver Python de la herramienta browser (Playwright/Brave, sesion persistente)
-  tests/Run-Tests.ps1           658 pruebas, sin dependencias externas
+  tests/Run-Tests.ps1           679 pruebas, sin dependencias externas
   tests/EcApiConfigHarness.cs    Harness C# que ejercita el catalogo de modelos API
   bin/                          Motor portable (ignorado por git)
   models/                       Modelos GGUF (ignorado por git)
@@ -994,7 +996,7 @@ Más detalles en [ARQUITECTURA.md](docs/ARQUITECTURA.md), [SEGURIDAD.md](docs/SE
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **658 PASS / 0 FAIL**. Incluye controles offline de SSRF,
+La suite actual fue verificada con **679 PASS / 0 FAIL**. Incluye controles offline de SSRF,
 confirmación y cancelación web, redacción de auditoría, no herencia de claves, comportamiento de
 `/network`, RAG local (normalización, deduplicación, límites, atribución, validación remota y escapado
 del delimitador), una descarga simulada de extremo a extremo, validaciones offline de la herramienta
