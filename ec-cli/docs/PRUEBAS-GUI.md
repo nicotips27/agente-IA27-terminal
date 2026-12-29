@@ -12,7 +12,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Build-Launcher.ps1
 .\EC.GUI.exe
 ```
 
-Estado actual del repo: suite en **658 PASS / 0 FAIL** (commit `pendiente`).
+Estado actual del repo: suite en **679 PASS / 0 FAIL** (cambios locales sin commit).
 
 ---
 
@@ -183,8 +183,11 @@ Para cambiar el límite sin editar código: `ui.maxLocalTabs` (local) y `ui.apiM
 - `Ctrl+/` o el botón `Ayuda`: ventana de ayuda con filtro y doble clic para insertar el
   comando en el campo.
 - `Configuracion` (barra lateral o `Ctrl+M` para el sonido): ventana con pestañas
-  `GENERAL`, `MODELOS API`, `DESCARGAS`.
+  `GENERAL`, `MODELOS API`, `DESCARGAS`, `CONOCIMIENTO`.
 - En todos los modales el scroll y los listados deben ser oscuros, sin blanco.
+- `Ctrl+B`: la barra lateral se expande/contrae con una transición corta; con las animaciones de Windows desactivadas, el cambio debe ser inmediato.
+- Pasar el mouse sobre botones primarios y secundarios: el color cambia suavemente, sin parpadeos ni retrasar el clic.
+- Pulsar `X`, `Alt+F4` o `Salir`: aparece `Confirmar salida`, con `No` seleccionado por defecto. Elegir `No` deja la app, el worker y la conversación activos; elegir `Sí` cierra EC CLI normalmente.
 
 ---
 
@@ -245,7 +248,31 @@ Pestaña `MODELOS API` de la ventana de Configuración.
 
 ---
 
-## 11. Verificar el proyecto por dentro
+## 11. Base local de conocimiento
+
+En Configuración, abrir la pestaña `CONOCIMIENTO`.
+
+1. Revisar la fuente, licencia, estado del índice y cantidad de fragmentos/fuentes.
+2. Pulsar `DESCARGAR / ACTUALIZAR BASE`.
+3. Esperado: el diálogo se cierra, el worker pide confirmación antes de acceder a Hugging Face y empieza a actualizar la caché local. Esta ruta usa el bucket público y no debe pedir `HF_TOKEN`.
+4. Confirmar con **No**: la descarga se cancela y no debe comenzar la ingesta.
+5. Repetir y confirmar con **Sí**: al finalizar, la terminal informa cuántos archivos se descargaron, cuáles ya estaban, bytes, fragmentos y fuentes.
+6. Reabrir Configuración → `CONOCIMIENTO`: el estado debe mostrar `INDEXADA` y conteos actualizados.
+7. Pulsar `REINDEXAR BASE`: reconstruye el índice desde la caché, sin tráfico de red.
+8. Pulsar `VER ESTADO`: el worker muestra fuente, licencia, estado, cache e índice.
+9. Verificar que la GUI no muestra ni registra el valor de ningún token. El corpus solo debe aparecer como contexto en consultas que coinciden con `knowledge.queryPatterns`.
+
+Comandos equivalentes:
+
+```
+/knowledge download bucket   descarga el bucket público configurado, con confirmación
+/knowledge reindex           reconstruye el índice desde la caché local
+/knowledge status            muestra el estado detallado
+```
+
+---
+
+## 12. Verificar el proyecto por dentro
 
 Desde el composer, con la GUI andando:
 
@@ -263,11 +290,11 @@ Por consola, desde `ec-cli`:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Run-Tests.ps1
 ```
 
-Tiene que terminar en `658 PASS / 0 FAIL`.
+Tiene que terminar en `679 PASS / 0 FAIL`.
 
 ---
 
-## 12. Si algo falla
+## 13. Si algo falla
 
 1. `ec-cli/ec-gui-error.log`: excepciones de la GUI, con el nombre del control que falló.
 2. `ec-cli/audit.log`: comandos y resultados del lado del worker.

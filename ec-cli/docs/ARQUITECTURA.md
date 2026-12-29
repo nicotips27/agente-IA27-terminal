@@ -72,7 +72,7 @@ no usan estos clientes ni estas políticas.
 - muestra stdout/stderr del worker, estado, selectores y confirmaciones;
 - usa diálogos propios para selección, entrada de texto y confirmación;
 - comprueba, cuando Windows puede identificarlo, que el cliente del pipe pertenezca al usuario actual;
-- al cerrar, pide `/exit` al worker y detiene el proveedor local como respaldo.
+- al cerrar por acción del usuario, pregunta antes de salir (`No` por defecto); al confirmar, pide `/exit` al worker y detiene el proveedor local como respaldo.
 
 El worker se conecta al servidor como `NamedPipeClientStream`. `EC.Bridge.psm1` traduce el protocolo
 JSON y conecta los handlers de consola con la GUI:
@@ -427,10 +427,13 @@ tareas y DWM redondea las esquinas cuando Windows lo admite.
 
 El contenido se organiza en una barra lateral de 218 px y un área principal con cabecera, terminal,
 barra de estado y composer. Los botones laterales usan `EcGlyphKind` para dibujar iconos vectoriales
-y muestran hints de atajo y tooltips. El composer añade acciones rápidas que rellenan prompts sin
-enviarlos. `Ctrl+P` abre `CommandPaletteForm`, un diálogo modal con filtrado instantáneo, categorías
-y navegación completa por teclado. `EcDialogForm` aplica la barra de título oscura nativa a los
-diálogos de confirmación, selección y entrada.
+y muestran hints de atajo y tooltips. La barra lateral anima el cambio entre 218 y 64 px con easing
+cúbico; si Windows deshabilita los efectos visuales, cambia sin animación. Los botones `EcActionButton`
+hacen una transición breve de color al pasar el cursor, con timer detenido al terminar y liberado al
+disponer el control. El composer añade acciones rápidas que rellenan prompts sin enviarlos. `Ctrl+P`
+abre `CommandPaletteForm`, un diálogo modal con filtrado instantáneo, categorías y navegación completa
+por teclado. `EcDialogForm` aplica la barra de título oscura nativa a los diálogos de confirmación,
+selección y entrada.
 
 El composer ocupa entre 230 y 280 px del alto de la ventana (`composerHeight`) para que el campo
 trabaje con 4–5 líneas visibles. `inputBox` es multilínea con scroll vertical, placeholder
@@ -579,7 +582,7 @@ modo que el audio corre en segundo plano y no frena el streaming ni el pipe. Si 
 
 El estado `completionNotificationPending` solo se activa para turnos del modelo, no para comandos
 informativos como `/help`. El botón **Configuración** (icono de engranaje) en la barra lateral abre
-`SettingsDialogForm`, un modal reorganizado en tres pestañas (`GENERAL`, `MODELOS API`, `DESCARGAS`);
+`SettingsDialogForm`, un modal organizado en cuatro pestañas (`GENERAL`, `MODELOS API`, `DESCARGAS`, `CONOCIMIENTO`);
 `SelectSettingsPage` muestra un panel por vez para que cada tema use toda la ventana:
 
 - **GENERAL**: estado actual (modelo activo, tipo de motor, rutas de configuración y modelos,
@@ -589,6 +592,7 @@ informativos como `/help`. El botón **Configuración** (icono de engranaje) en 
 
 Si el modelo en uso desaparece, la GUI cambia sola a un modelo local y avisa: `El modelo en uso se elimino y se Cambio a local/...`. Si el worker está ocupado, avisa: `Escribe /model local/... para cambiar`. Si el modelo por defecto de `config/ec.config.json` era el borrado, la GUI lo corrige a `"mode": "local"` para que el worker no arranque con una referencia rota. Al arrancar EC con un modelo por defecto inexistente, el worker avisa `El modelo por defecto 'X' ya no existe. Se usa el modelo local.` y sigue con el local.
 - **Descarga de modelos** (pestaña **DESCARGAS**): lista el catálogo curado de `config/model-catalog.json` con filas altas de dos líneas (`OnDrawDownloadEntry`, `ItemHeight = 48`) donde se ven nombre, cuantización, parámetros, tamaño, contexto, licencia y badge `[OK]`/`[YA]`/`[VRAM]`. La ventana detecta la VRAM disponible vía WMI (`GetAvailableVRAM`) y marca cada modelo como `[OK] Compatible`, `[!] Requiere mas VRAM` o `[YA] Instalado`. La VRAM estimada se calcula sobre el **tamaño real del archivo** más un 15 % de margen para el contexto KV y los buffers de llama.cpp (`EstimateVRAM`). Al pulsar **DESCARGAR** se invoca `scripts/Descargar-Modelo.ps1`, que verifica tamaño y SHA-256 contra Hugging Face; al terminar, `Get-ECModelCatalog` descubre el archivo nuevo en `models/` y aparece en `/models` sin tocar `models.json`.
+- **Base de conocimiento** (pestaña **CONOCIMIENTO**): muestra dataset, bucket configurado, licencia y estado de `data/knowledge/manifest.json`. **DESCARGAR / ACTUALIZAR BASE** cierra el diálogo y envía `/knowledge download bucket` al worker; este valida `knowledge.source`, confirma la conexión, invoca el descargador existente `scripts/Descargar-Corpus-Bucket.ps1`, aplica las reglas `include`/`exclude` y límites, escribe en la caché local y reconstruye el índice. La descarga pública no requiere token. **REINDEXAR BASE** ejecuta `/knowledge reindex` sin redescargar; **VER ESTADO** ejecuta `/knowledge status`. El corpus recuperado es dato no confiable y solo se adjunta como contexto cuando la consulta coincide con los patrones de conocimiento configurados.
 
 > `models.json` y el catálogo no son lo mismo: `models.json` describe los modelos **ya instalados** (rutas locales), mientras que `config/model-catalog.json` lista modelos **descargables** con repositorio y archivo verificados. Una entrada sin `repo` o sin `file` se descarta: no se aceptan rutas inventadas.
 - El control de sonido sigue disponible globalmente con `Ctrl+M` desde cualquier parte de la aplicación.
@@ -717,7 +721,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Launcher.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **658 PASS / 0 FAIL**. La compilación de ambos ejecutables también
+La suite actual fue verificada con **679 PASS / 0 FAIL**. La compilación de ambos ejecutables también
 fue verificada usando salidas temporales y `-NoIcon` para no escribir artefactos en el repositorio.
 
 ### Memoria y verificación del flujo

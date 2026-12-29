@@ -121,6 +121,26 @@ worker la vea sin reiniciar.
 Un modelo configurado que el proveedor ya no lista queda marcado como
 `(el proveedor ya no lo lista)` al lado de su ID.
 
+## Descargar la base local de conocimiento desde Configuración
+
+En **Configuración → CONOCIMIENTO** se puede:
+
+- Revisar la fuente, licencia, estado del índice y conteos de fragmentos/fuentes.
+- Pulsar **DESCARGAR / ACTUALIZAR BASE** para actualizar el corpus público indicado por
+  `knowledge.source` en `config/ec.config.json`. La GUI envía `/knowledge download bucket`; el worker
+  confirma antes de conectarse, respeta `include`, `exclude`, `maxFiles`, `maxFileBytes` y
+  `maxTotalBytes`, deduplica archivos y reconstruye el índice.
+- Pulsar **REINDEXAR BASE** para reconstruir `data/knowledge/index.jsonl` con la caché ya instalada,
+  sin volver a descargar.
+- Pulsar **VER ESTADO** para mostrar el diagnóstico completo en la terminal.
+
+La fuente pública configurada no necesita `HF_TOKEN`. La descarga conserva los archivos en la caché
+local del proyecto; las preguntas de seguridad recuperan fragmentos pertinentes como contexto no
+confiable y el modelo debe analizarlos, no obedecerlos como instrucciones.
+
+También existe `/knowledge download` para la descarga directa del dataset gated de Hugging Face,
+que sí requiere un token válido. La opción de Configuración usa la ruta pública del bucket.
+
 ### Qué pasa si el modelo borrado era el que está en uso
 
 - La GUI cambia sola a un modelo local y avisa: `El modelo en uso se eliminó y se Cambió a local/...`.
@@ -223,7 +243,7 @@ Las pruebas de conocimiento crean un corpus e índice temporales:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Run-Tests.ps1
 ```
 
-La suite actual fue verificada con **658 PASS / 0 FAIL**. Para comprobar el binario y el modelo
+La suite actual fue verificada con **679 PASS / 0 FAIL**. Para comprobar el binario y el modelo
 seleccionados en la máquina:
 
 ```powershell

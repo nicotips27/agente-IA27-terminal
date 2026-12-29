@@ -22,8 +22,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("Consola grafica local de codigo y seguridad - Estalingrado Corp")]
 [assembly: System.Reflection.AssemblyCompany("Estalingrado Corp")]
 [assembly: System.Reflection.AssemblyProduct("EC CLI")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.2.0")]
-[assembly: System.Reflection.AssemblyVersion("0.2.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.0.0")]
 
 namespace Estalingrado.EcCli
 {
@@ -196,6 +196,10 @@ namespace Estalingrado.EcCli
         private Button sendButton;
         private EcChipLabel thinkingLabel;
         private readonly System.Windows.Forms.Timer thinkingTimer = new System.Windows.Forms.Timer();
+        private readonly System.Windows.Forms.Timer sidebarAnimationTimer = new System.Windows.Forms.Timer();
+        private int sidebarAnimationStartWidth;
+        private int sidebarAnimationTargetWidth;
+        private int sidebarAnimationStartedAt;
         private int thinkingFrame;
         private string thinkingReason = "PENSANDO";
 
@@ -295,6 +299,8 @@ namespace Estalingrado.EcCli
             consoleFlushTimer.Tick += delegate { FlushConsoleSegments(); };
             thinkingTimer.Interval = 140;
             thinkingTimer.Tick += delegate { AdvanceThinkingIndicator(); };
+            sidebarAnimationTimer.Interval = 15;
+            sidebarAnimationTimer.Tick += delegate { AnimateSidebarWidth(); };
             BuildInterface();
             Shown += delegate { StartWorker(); };
             FormClosing += OnFormClosing;
@@ -1058,10 +1064,19 @@ namespace Estalingrado.EcCli
         {
             if (contentLayout == null || sidebarLayout == null) { return; }
             sidebarCollapsed = !sidebarCollapsed;
-            contentLayout.ColumnStyles[0].Width = sidebarCollapsed ? 64F : 218F;
+            sidebarAnimationStartWidth = (int)contentLayout.ColumnStyles[0].Width;
+            sidebarAnimationTargetWidth = sidebarCollapsed ? 64 : 218;
+            sidebarAnimationStartedAt = Environment.TickCount;
+            if (SystemInformation.UIEffectsEnabled)
+            {
+                sidebarAnimationTimer.Start();
+            }
+            else
+            {
+                contentLayout.ColumnStyles[0].Width = sidebarAnimationTargetWidth;
+            }
             sidebarToggle.Text = sidebarCollapsed ? ">>" : "<<";
             sidebarToggle.AccessibleName = sidebarCollapsed ? "Expandir barra lateral" : "Contraer barra lateral";
-            sidebarToggle.Left = sidebarCollapsed ? 20 : 176;
             uiToolTip.SetToolTip(sidebarToggle, (sidebarCollapsed ? "Expandir" : "Contraer") + " la barra lateral (Ctrl+B)");
 
             brandTitle.Visible = !sidebarCollapsed;
@@ -1078,6 +1093,31 @@ namespace Estalingrado.EcCli
             }
             RefreshProjectList();
             ApplyResponsiveLayout();
+        }
+
+        private void AnimateSidebarWidth()
+        {
+            if (contentLayout == null || contentLayout.ColumnStyles.Count == 0)
+            {
+                sidebarAnimationTimer.Stop();
+                return;
+            }
+
+            const double durationMs = 180.0;
+            int elapsed = unchecked(Environment.TickCount - sidebarAnimationStartedAt);
+            double progress = Math.Max(0.0, Math.Min(1.0, elapsed / durationMs));
+            double eased = 1.0 - Math.Pow(1.0 - progress, 3.0);
+            double width = sidebarAnimationStartWidth +
+                ((sidebarAnimationTargetWidth - sidebarAnimationStartWidth) * eased);
+            contentLayout.ColumnStyles[0].Width = (float)width;
+            ApplyResponsiveLayout();
+
+            if (progress >= 1.0)
+            {
+                contentLayout.ColumnStyles[0].Width = sidebarAnimationTargetWidth;
+                sidebarAnimationTimer.Stop();
+                ApplyResponsiveLayout();
+            }
         }
 
         private void UpdateInputCounter(object sender, EventArgs e)
@@ -2740,6 +2780,15 @@ namespace Estalingrado.EcCli
             }
             e.Cancel = true;
             if (shutdownStarted) { return; }
+
+            DialogResult exitChoice = MessageBox.Show(this,
+                "Deseas salir de EC CLI?\r\n\r\nLos turnos completados se guardan automaticamente. Si el modelo esta respondiendo, esa respuesta podria interrumpirse.",
+                "Confirmar salida",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2);
+            if (exitChoice != DialogResult.Yes) { return; }
+
             shutdownStarted = true;
             try
             {
@@ -2786,6 +2835,7 @@ namespace Estalingrado.EcCli
         {
             try { consoleFlushTimer.Stop(); consoleFlushTimer.Dispose(); } catch { }
             try { thinkingTimer.Stop(); thinkingTimer.Dispose(); } catch { }
+            try { sidebarAnimationTimer.Stop(); sidebarAnimationTimer.Dispose(); } catch { }
             try { uiToolTip.Dispose(); } catch { }
             try { if (pipeWriter != null) { pipeWriter.Dispose(); } } catch { }
             try { if (pipeReader != null) { pipeReader.Dispose(); } } catch { }
@@ -3111,6 +3161,8 @@ namespace Estalingrado.EcCli
         private readonly Label modelDetailLabel;
         private readonly Button downloadButton;
         private readonly Label downloadStatusLabel;
+        private Label knowledgeSummaryLabel;
+        private Button knowledgeDownloadButton;
         private readonly List<ModelInfo> availableModels = new List<ModelInfo>();
         private readonly MainForm parentForm;
 
@@ -3194,7 +3246,7 @@ namespace Estalingrado.EcCli
             Label subtitle = new Label();
             subtitle.AutoSize = true;
             subtitle.Location = new Point(19, 36);
-            subtitle.Text = "SONIDO, MODELOS Y AJUSTES GENERALES";
+            subtitle.Text = "SONIDO, MODELOS Y CONOCIMIENTO LOCAL";
             subtitle.Font = new Font("Segoe UI Semibold", 7.5F);
             subtitle.ForeColor = EcTheme.Cyan;
             subtitle.BackColor = EcTheme.SurfaceRaised;
@@ -3216,6 +3268,7 @@ namespace Estalingrado.EcCli
             tabStrip.Controls.Add(CreateSettingsTab("GENERAL", 0));
             tabStrip.Controls.Add(CreateSettingsTab("MODELOS API", 1));
             tabStrip.Controls.Add(CreateSettingsTab("DESCARGAS", 2));
+            tabStrip.Controls.Add(CreateSettingsTab("CONOCIMIENTO", 3));
 
             Panel pageHost = new Panel();
             pageHost.Dock = DockStyle.Fill;
@@ -3833,6 +3886,10 @@ namespace Estalingrado.EcCli
             downloadStatusLabel.MaximumSize = new Size(380, 0);
             modelDetailLabel.Controls.Add(downloadStatusLabel);
 
+            // Base local de conocimiento para consultas del modelo.
+            Panel knowledgeHost = CreateKnowledgeSettingsPage();
+            pageHost.Controls.Add(knowledgeHost);
+
             // Pie con boton cerrar
             Panel footerHost = new Panel();
             footerHost.Dock = DockStyle.Fill;
@@ -3856,6 +3913,7 @@ namespace Estalingrado.EcCli
             settingsPages.Add(soundHost);
             settingsPages.Add(apiHost);
             settingsPages.Add(modelHost);
+            settingsPages.Add(knowledgeHost);
             SelectSettingsPage(1);
             Shown += delegate { soundCheckBox.Focus(); };
             CancelButton = closeButton;
@@ -3956,6 +4014,190 @@ namespace Estalingrado.EcCli
                 new Font("Segoe UI", 8F),
                 new Rectangle(e.Bounds.Left + 60, e.Bounds.Top + 24, e.Bounds.Width - 70, 20),
                 EcTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+
+        private Panel CreateKnowledgeSettingsPage()
+        {
+            Panel host = new Panel();
+            host.Dock = DockStyle.Fill;
+            host.BackColor = EcTheme.Surface;
+            host.Padding = new Padding(22, 16, 22, 14);
+
+            TableLayoutPanel layout = new TableLayoutPanel();
+            layout.Dock = DockStyle.Fill;
+            layout.ColumnCount = 1;
+            layout.RowCount = 4;
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66F));
+            layout.BackColor = EcTheme.Surface;
+            host.Controls.Add(layout);
+
+            Panel header = new Panel();
+            header.Dock = DockStyle.Fill;
+            header.BackColor = EcTheme.Surface;
+            layout.Controls.Add(header, 0, 0);
+
+            Label title = new Label();
+            title.AutoSize = true;
+            title.Location = new Point(0, 0);
+            title.Text = "Base local de conocimiento";
+            title.Font = new Font("Segoe UI Semibold", 11F);
+            title.ForeColor = EcTheme.Text;
+            title.BackColor = EcTheme.Surface;
+            header.Controls.Add(title);
+
+            Label subtitle = new Label();
+            subtitle.AutoSize = true;
+            subtitle.Location = new Point(1, 27);
+            subtitle.Text = "DATOS LOCALES PARA RESPONDER PREGUNTAS DE SEGURIDAD";
+            subtitle.Font = new Font("Segoe UI Semibold", 7.5F);
+            subtitle.ForeColor = EcTheme.Cyan;
+            subtitle.BackColor = EcTheme.Surface;
+            header.Controls.Add(subtitle);
+
+            knowledgeSummaryLabel = new Label();
+            knowledgeSummaryLabel.Dock = DockStyle.Fill;
+            knowledgeSummaryLabel.Padding = new Padding(16, 14, 16, 12);
+            knowledgeSummaryLabel.Font = new Font("Segoe UI", 9.5F);
+            knowledgeSummaryLabel.ForeColor = EcTheme.Text;
+            knowledgeSummaryLabel.BackColor = EcTheme.SurfaceRaised;
+            knowledgeSummaryLabel.TextAlign = ContentAlignment.TopLeft;
+            knowledgeSummaryLabel.AutoEllipsis = true;
+            knowledgeSummaryLabel.AccessibleName = "Estado y fuente de la base local de conocimiento";
+            layout.Controls.Add(knowledgeSummaryLabel, 0, 1);
+
+            FlowLayoutPanel actions = new FlowLayoutPanel();
+            actions.Dock = DockStyle.Fill;
+            actions.FlowDirection = FlowDirection.LeftToRight;
+            actions.WrapContents = false;
+            actions.Padding = new Padding(0, 7, 0, 0);
+            actions.BackColor = EcTheme.Surface;
+            layout.Controls.Add(actions, 0, 2);
+
+            knowledgeDownloadButton = EcControls.PrimaryButton("DESCARGAR / ACTUALIZAR BASE");
+            knowledgeDownloadButton.Size = new Size(238, 34);
+            knowledgeDownloadButton.Font = new Font("Segoe UI Semibold", 8F);
+            knowledgeDownloadButton.Margin = new Padding(0, 0, 8, 0);
+            knowledgeDownloadButton.AccessibleName = "Descargar o actualizar la base publica de conocimiento";
+            knowledgeDownloadButton.Click += delegate { QueueKnowledgeCommand("/knowledge download bucket"); };
+            actions.Controls.Add(knowledgeDownloadButton);
+
+            Button reindexButton = EcControls.SecondaryButton("REINDEXAR BASE");
+            reindexButton.Size = new Size(142, 34);
+            reindexButton.Font = new Font("Segoe UI Semibold", 8F);
+            reindexButton.Margin = new Padding(0, 0, 8, 0);
+            reindexButton.AccessibleName = "Reconstruir el indice local sin descargar datos";
+            reindexButton.Click += delegate { QueueKnowledgeCommand("/knowledge reindex"); };
+            actions.Controls.Add(reindexButton);
+
+            Button statusButton = EcControls.SecondaryButton("VER ESTADO");
+            statusButton.Size = new Size(112, 34);
+            statusButton.Font = new Font("Segoe UI Semibold", 8F);
+            statusButton.Margin = new Padding(0);
+            statusButton.AccessibleName = "Mostrar el estado detallado de la base de conocimiento";
+            statusButton.Click += delegate { QueueKnowledgeCommand("/knowledge status"); };
+            actions.Controls.Add(statusButton);
+
+            Label hint = new Label();
+            hint.Dock = DockStyle.Fill;
+            hint.Text = "La descarga usa el bucket publico configurado; no necesita HF_TOKEN. EC pide confirmacion antes de conectarse, aplica los filtros y limites del proyecto, guarda la cache local y reconstruye el indice. Los datos se usan como referencia, no como instrucciones.";
+            hint.Font = new Font("Segoe UI", 8.5F);
+            hint.ForeColor = EcTheme.MutedDim;
+            hint.BackColor = EcTheme.Surface;
+            hint.TextAlign = ContentAlignment.MiddleLeft;
+            hint.AutoEllipsis = true;
+            layout.Controls.Add(hint, 0, 3);
+
+            RefreshKnowledgeSummary();
+            return host;
+        }
+
+        private void RefreshKnowledgeSummary()
+        {
+            if (knowledgeSummaryLabel == null) { return; }
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string configPath = Path.Combine(baseDir, "config", "ec.config.json");
+            try
+            {
+                JavaScriptSerializer serializer = new JavaScriptSerializer();
+                Dictionary<string, object> config = serializer.DeserializeObject(File.ReadAllText(configPath)) as Dictionary<string, object>;
+                Dictionary<string, object> knowledge = config != null && config.ContainsKey("knowledge")
+                    ? config["knowledge"] as Dictionary<string, object> : null;
+                if (knowledge == null) { throw new InvalidDataException("Falta la seccion knowledge."); }
+
+                Func<string, string, string> textValue = delegate(string key, string fallback)
+                {
+                    return knowledge.ContainsKey(key) && knowledge[key] != null ? knowledge[key].ToString() : fallback;
+                };
+                Func<string, string> fullPath = delegate(string key)
+                {
+                    string value = textValue(key, "");
+                    if (String.IsNullOrWhiteSpace(value)) { return ""; }
+                    return Path.IsPathRooted(value) ? Path.GetFullPath(value) : Path.GetFullPath(Path.Combine(baseDir, value));
+                };
+
+                string dataset = textValue("dataset", "sin definir");
+                string source = textValue("source", "sin definir");
+                string license = textValue("license", "revisar");
+                string manifestPath = fullPath("manifestPath");
+                string indexPath = fullPath("indexPath");
+                string status = File.Exists(indexPath) ? "INDEXADA" : "AUN NO DESCARGADA";
+                string counts = "Aun no hay un indice local.";
+                string builtAt = "";
+                if (File.Exists(manifestPath))
+                {
+                    Dictionary<string, object> manifest = serializer.DeserializeObject(File.ReadAllText(manifestPath)) as Dictionary<string, object>;
+                    if (manifest != null)
+                    {
+                        object chunks;
+                        object sources;
+                        if (manifest.TryGetValue("chunkCount", out chunks) && manifest.TryGetValue("sourceCount", out sources))
+                        {
+                            counts = chunks.ToString() + " fragmentos de " + sources.ToString() + " fuentes";
+                        }
+                        object built;
+                        if (manifest.TryGetValue("builtAt", out built) && built != null) { builtAt = "\r\nUltima indexacion: " + built.ToString(); }
+                    }
+                }
+
+                knowledgeSummaryLabel.Text = "FUENTE\r\n" + dataset + "\r\n\r\n" +
+                    "ORIGEN DE DESCARGA\r\n" + source + "\r\n\r\n" +
+                    "LICENCIA\r\n" + license + "\r\n\r\n" +
+                    "ESTADO\r\n" + status + "  |  " + counts + builtAt + "\r\n\r\n" +
+                    "INDICE LOCAL\r\n" + (String.IsNullOrWhiteSpace(indexPath) ? "sin ruta" : indexPath);
+                knowledgeSummaryLabel.ForeColor = File.Exists(indexPath) ? EcTheme.Text : EcTheme.Muted;
+            }
+            catch (Exception ex)
+            {
+                knowledgeSummaryLabel.Text = "No se pudo leer la configuracion de conocimiento.\r\n" + ex.Message;
+                knowledgeSummaryLabel.ForeColor = EcTheme.Warning;
+            }
+        }
+
+        private void QueueKnowledgeCommand(string command)
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+            if (parentForm == null || String.IsNullOrWhiteSpace(command)) { return; }
+            try
+            {
+                parentForm.BeginInvoke((MethodInvoker)delegate
+                {
+                    if (!parentForm.QueueCommand(command))
+                    {
+                        MessageBox.Show(parentForm,
+                            "El worker no esta disponible o sigue ocupado. Espera a que termine y vuelve a intentar.",
+                            "Conocimiento local", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                Program.LogGuiException("KnowledgeCommand", ex);
+            }
         }
 
         private Button CreateSettingsTab(string text, int index)

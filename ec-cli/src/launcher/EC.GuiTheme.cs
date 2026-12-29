@@ -505,7 +505,9 @@ namespace Estalingrado.EcCli
     internal sealed class EcActionButton : Button
     {
         private readonly bool primary;
-        private bool hovered;
+        private readonly Timer hoverTimer = new Timer();
+        private float hoverProgress;
+        private float hoverTarget;
         private bool pressed;
 
         internal EcActionButton(string text, bool primary)
@@ -524,6 +526,21 @@ namespace Estalingrado.EcCli
             UseVisualStyleBackColor = false;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                 ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            hoverTimer.Interval = 15;
+            hoverTimer.Tick += delegate
+            {
+                float delta = hoverTarget - hoverProgress;
+                if (Math.Abs(delta) < 0.06F)
+                {
+                    hoverProgress = hoverTarget;
+                    hoverTimer.Stop();
+                }
+                else
+                {
+                    hoverProgress += delta * 0.42F;
+                }
+                Invalidate();
+            };
         }
 
         protected override void OnTextChanged(EventArgs e)
@@ -536,16 +553,28 @@ namespace Estalingrado.EcCli
         protected override void OnMouseEnter(EventArgs e)
         {
             base.OnMouseEnter(e);
-            hovered = true;
+            SetHoverTarget(1F);
             Invalidate();
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            hovered = false;
             pressed = false;
+            SetHoverTarget(0F);
             Invalidate();
+        }
+
+        private void SetHoverTarget(float target)
+        {
+            hoverTarget = target;
+            if (!SystemInformation.UIEffectsEnabled)
+            {
+                hoverProgress = target;
+                hoverTimer.Stop();
+                return;
+            }
+            hoverTimer.Start();
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -581,7 +610,11 @@ namespace Estalingrado.EcCli
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             Color fill = Enabled ? BackColor : EcTheme.SurfaceRaised;
             if (Enabled && pressed) { fill = ControlPaint.Dark(fill, 0.06F); }
-            else if (Enabled && hovered) { fill = primary ? ControlPaint.Light(fill, 0.08F) : EcTheme.SurfaceHover; }
+            else if (Enabled && hoverProgress > 0F)
+            {
+                Color hoverColor = primary ? ControlPaint.Light(BackColor, 0.12F) : EcTheme.SurfaceHover;
+                fill = Blend(BackColor, hoverColor, hoverProgress);
+            }
 
             Rectangle bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
             using (GraphicsPath path = EcGraphics.RoundedRectangle(bounds, 8))
@@ -602,6 +635,22 @@ namespace Estalingrado.EcCli
             TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, textColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+
+        private static Color Blend(Color from, Color to, float amount)
+        {
+            float value = Math.Max(0F, Math.Min(1F, amount));
+            return Color.FromArgb(
+                from.A + (int)((to.A - from.A) * value),
+                from.R + (int)((to.R - from.R) * value),
+                from.G + (int)((to.G - from.G) * value),
+                from.B + (int)((to.B - from.B) * value));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { hoverTimer.Dispose(); }
+            base.Dispose(disposing);
         }
     }
 

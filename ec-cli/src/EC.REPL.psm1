@@ -555,6 +555,115 @@ function Set-ECActiveProjectWorkspace {
     return $workspace
 }
 
+function Save-ECActiveConversation {
+    <#
+        Persiste la conversacion activa. Se llama despues de cada turno y al
+        salir, para que el usuario no pierda el hilo si cierra la aplicacion.
+        Antes solo se guardaba al cambiar de pestaña o de proyecto, como efecto
+        secundario de la navegacion: una conversacion larga se perdia al salir.
+    #>
+    param([hashtable]$Context)
+
+    if (-not $Context) { return $false }
+    $messages = @($Context.Messages.ToArray())
+    if ($messages.Count -eq 0) { return $false }
+
+    $modelId = [string](Get-ECRuntime 'ModelId')
+    if ([string]::IsNullOrWhiteSpace($modelId)) {
+        $active = Get-ECActiveModel -Config $Context.Config
+        if ($active) { $modelId = [string]$active.Id }
+    }
+    $agent = [string]$Context.Agent
+    $state = Get-ECUiState
+    $tabId = [string]$state.activeTabId
+    $saved = $false
+
+    if (-not [string]::IsNullOrWhiteSpace($tabId)) {
+        try {
+            Save-ECTabSession -Id $tabId -Messages $messages -Agent $agent -Model $modelId | Out-Null
+            $saved = $true
+        }
+        catch { }
+    }
+
+    $workspace = Get-ECWorkspaceRoot
+    if (-not [string]::IsNullOrWhiteSpace($workspace)) {
+        try {
+            Save-ECWorkspaceSession -Messages $messages -Agent $agent -Model $modelId -Workspace $workspace | Out-Null
+            $saved = $true
+        }
+        catch { }
+    }
+    return $saved
+}
+
+function Restore-ECActiveConversation {
+    <#
+        Recupera la conversacion guardada de la pestaña activa al arrancar.
+        No llama a Set-ECActiveTab porque ese guardado antes de cargar y
+        pisaria la sesion con el historial vacio.
+    #>
+    param([hashtable]$Context)
+
+    if (-not $Context) { return $false }
+    $state = Get-ECUiState
+    $tabId = [string]$state.activeTabId
+    if ([string]::IsNullOrWhiteSpace($tabId)) { return $false }
+
+    $loaded = Load-ECTabSession -Id $tabId -Config $Context.Config
+    if (-not $loaded) { return $false }
+
+    $messages = New-Object System.Collections.ArrayList
+    foreach ($item in @($loaded.messages)) { [void]$messages.Add($item) }
+    if ($messages.Count -eq 0) { return $false }
+
+    if (-not [string]::IsNullOrWhiteSpace([string]$loaded.agent)) {
+        $candidate = Get-ECAgent -Name ([string]$loaded.agent)
+        if ($candidate -and (Test-ECAgentSelectable -AgentName ([string]$candidate.name))) {
+            $Context.Agent = [string]$candidate.name
+            Set-ECRuntime @{ Agent = $Context.Agent }
+        }
+    }
+
+    # El system prompt se reconstruye: el workspace o las instrucciones pueden
+    # haber cambiado desde la ultima sesion guardada.
+    $system = New-ECMessage 'system' (Get-ECAgentSystemPrompt -Name $Context.Agent -Config $Context.Config)
+    if (@($messages | Where-Object { $_.role -eq 'system' }).Count -gt 0) { $messages[0] = $system }
+    else { $messages.Insert(0, $system) }
+
+    $Context.Messages = $messages
+    return $true
+}
+
+function Invoke-ECKnowledgeBucketDownload {
+    param([object]$Config)
+
+    $root = Get-ECRoot
+    $scriptPath = Join-Path $root 'scripts/Descargar-Corpus-Bucket.ps1'
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+        throw 'No se encontro scripts/Descargar-Corpus-Bucket.ps1.'
+    }
+
+    $powershell = Resolve-ECCommand 'powershell'
+    if (-not $powershell) { throw 'No se encontro Windows PowerShell para descargar la base.' }
+
+    $configPath = [string](Get-ECRuntime 'ConfigPath')
+    if ([string]::IsNullOrWhiteSpace($configPath)) {
+        $configPath = Join-Path $root 'config/ec.config.json'
+    }
+    $source = [string]$Config.knowledge.source
+    if ($source -notmatch '^bucket:([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$') {
+        throw 'knowledge.source no declara un bucket publico valido.'
+    }
+    $bucket = $Matches[1]
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Bucket "{1}" -ConfigPath "{2}"' -f $scriptPath, $bucket, $configPath
+    $result = Invoke-ECProcess -FilePath $powershell -Arguments $arguments -WorkingDirectory $root -TimeoutSec 900
+    if (-not ([string]$result -match '^\[EXIT 0\]')) {
+        throw ("La descarga de la base publica fallo. {0}" -f [string]$result)
+    }
+    return [string]$result
+}
+
 function Invoke-ECSlashCommand {
     param([string]$Line, [hashtable]$Context)
 
@@ -891,6 +1000,28 @@ function Invoke-ECSlashCommand {
                         }
                     }
                     'download' {
+                        if ($knowledgeQuery -ieq 'bucket') {
+                            $bucketSource = [string]$config.knowledge.source
+                            if ($bucketSource -notmatch '^bucket:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') {
+                                throw 'knowledge.source no declara un bucket publico valido.'
+                            }
+                            if (-not (Confirm-ECAction ("DESCARGAR base publica de conocimiento: {0}. Se consultara Hugging Face y se guardaran los archivos permitidos en la cache local." -f $bucketSource) $config)) {
+                                Write-ECColor 'Descarga cancelada. No se reintentara.' $config.theme.warning
+                                try { Write-ECAudit -Action 'knowledge_bucket_download' -Target $bucketSource -Decision 'cancelado' } catch { }
+                                break
+                            }
+                            try {
+                                $bucketResult = Invoke-ECKnowledgeBucketDownload -Config $config
+                                try { Write-ECAudit -Action 'knowledge_bucket_download' -Target $bucketSource -Decision 'ok' -Details 'corpus_publico;cache_local;index_rebuilt' } catch { }
+                                Write-ECColor $bucketResult $config.theme.muted
+                            }
+                            catch {
+                                try { Write-ECAudit -Action 'knowledge_bucket_download' -Target $bucketSource -Decision 'error' -Details 'corpus_publico' } catch { }
+                                throw
+                            }
+                            break
+                        }
+
                         $knowledgeStatus = Get-ECKnowledgeStatus -Config $config
                         $dataset = [string]$knowledgeStatus.Dataset
                         $revision = [string]$knowledgeStatus.Revision
@@ -951,7 +1082,7 @@ function Invoke-ECSlashCommand {
                         Write-ECColor ("  Token HF  : {0}" -f $(if ($knowledgeStatus.TokenAvailable) { 'DISPONIBLE' } else { 'NO CONFIGURADO' })) $config.theme.muted
                     }
                     default {
-                        Write-ECColor 'Uso: /knowledge status|search <consulta>|download|reindex' $config.theme.warning
+                        Write-ECColor 'Uso: /knowledge status|search <consulta>|download [bucket]|reindex' $config.theme.warning
                     }
                 }
             }
@@ -1350,6 +1481,10 @@ function Start-ECRepl {
             [void](Add-ECTab -Title 'Conversacion' -Workspace (Get-ECWorkspaceRoot) -Config $config)
         }
 
+        # Restaura el ultimo hilo de la pestaña activa al iniciar. El system
+        # prompt se reconstruye con el workspace/configuracion actuales.
+        [void](Restore-ECActiveConversation -Context $context)
+
         Publish-ECGuiState -Context $context
         if ($guiMode) { Write-ECGuiIdle }
         else { [void](Register-ECConsoleShortcuts -Context $context) }
@@ -1406,6 +1541,10 @@ function Start-ECRepl {
                 }
             }
 
+            # La conversacion se guarda despues de cada turno: si el usuario
+            # cierra la aplicacion, el hilo no se pierde.
+            try { Save-ECActiveConversation -Context $context | Out-Null } catch { }
+
             Publish-ECGuiState -Context $context
             if ($guiMode) { Write-ECGuiIdle }
         }
@@ -1419,6 +1558,9 @@ function Start-ECRepl {
         throw
     }
     finally {
+        # Ultimo guardado: la conversacion queda en disco aunque la app se
+        # cierre con la X o el worker termine por error.
+        try { Save-ECActiveConversation -Context $context | Out-Null } catch { }
         Stop-ECProvider
         Write-ECColor '[*] Proveedor local detenido.' $config.theme.muted
         if ($guiMode) {
@@ -1437,6 +1579,7 @@ Export-ModuleMember -Function @(
     'Get-ECActionsFromText', 'Invoke-ECAgentTurn',
     'Show-ECModelList', 'Show-ECWorkspaceList', 'Invoke-ECModelSelection',
     'Publish-ECGuiState', 'Set-ECActiveProjectWorkspace', 'Set-ECActiveTab', 'Invoke-ECSlashCommand', 'Start-ECRepl',
+    'Save-ECActiveConversation', 'Restore-ECActiveConversation',
     'Show-ECHelp', 'Show-ECCommandPalette', 'Get-ECSelectableAgentNames',
     'Set-ECConsoleAgent', 'Invoke-ECNextSelectableAgent', 'Register-ECConsoleShortcuts',
     'Get-ECConsoleContext'
