@@ -233,16 +233,11 @@ function Invoke-ECAgentTurn {
                     [void]$Messages.Add((New-ECMessage 'user' "<ec-tool-result name=`"error`">JSON invalido: $($action.error)</ec-tool-result>"))
                     continue
                 }
-                if (-not (Test-ECAgentPermission -AgentName $AgentName -ToolName $action.name)) {
-                    if (-not $Quiet) { Write-ECColor "  [DENEGADO] El agente $AgentName no puede usar '$($action.name)'" $Config.theme.error }
-                    [void]$Messages.Add((New-ECMessage 'user' "<ec-tool-result name=`"$($action.name)`">DENEGADO por permisos del agente.</ec-tool-result>"))
-                    continue
-                }
-                $arguments = ConvertTo-ECHashtable $action.arguments
-
                 # Deteccion de bucle: si la misma accion con los mismos argumentos
                 # se repite dentro del mismo turno, se corta antes de gastar rondas.
-                $actionSignature = $action.name + '|' + ($arguments | ConvertTo-Json -Compress -Depth 5)
+                # Cuenta tambien las acciones denegadas: un modelo que insiste en una
+                # herramienta bloqueada debe ser cortado igual.
+                $actionSignature = $action.name + '|' + ($action.arguments | ConvertTo-Json -Compress -Depth 5)
                 if (-not $actionLoopCounts.ContainsKey($actionSignature)) { $actionLoopCounts[$actionSignature] = 0 }
                 $actionLoopCounts[$actionSignature]++
                 if ($actionLoopCounts[$actionSignature] -ge 2) {
@@ -251,6 +246,13 @@ function Invoke-ECAgentTurn {
                         "<ec-tool-result name=`"{0}`">BUCLE DETECTADO: ya ejecutaste dos veces esta misma accion con los mismos argumentos en este turno. NO la repitas ni la reintentes. Responde ahora SOLO con texto en espanol: explica brevemente que hiciste y que falta.</ec-tool-result>" -f $action.name)))
                     return $lastAnswer
                 }
+
+                if (-not (Test-ECAgentPermission -AgentName $AgentName -ToolName $action.name)) {
+                    if (-not $Quiet) { Write-ECColor "  [DENEGADO] El agente $AgentName no puede usar '$($action.name)'" $Config.theme.error }
+                    [void]$Messages.Add((New-ECMessage 'user' "<ec-tool-result name=`"$($action.name)`">DENEGADO por permisos del agente.</ec-tool-result>"))
+                    continue
+                }
+                $arguments = ConvertTo-ECHashtable $action.arguments
 
                 if (-not $Quiet) { Write-ECColor ("  > herramienta: {0}" -f $action.name) $Config.theme.primary }
                 $result = Invoke-ECTool -Name $action.name -Arguments $arguments -Config $Config

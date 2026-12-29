@@ -953,6 +953,36 @@ Assert-Contains $replPromptSource 'BUCLE DETECTADO' 'El REPL corta el turno cuan
 Assert-Contains $replPromptSource '$actionLoopCounts' 'El REPL cuenta las acciones repetidas del turno'
 Assert-Contains $codePrompt 'Nunca repitas la misma accion' 'El prompt veta repetir la misma accion en un turno'
 Assert-Contains $codePrompt 'Los saludos y mensajes simples' 'El prompt indica responder saludos con texto y sin herramientas'
+
+# --- Prueba funcional: una accion repetida corta el turno (modelo en bucle) ---
+$loopConfig = Get-ECConfig
+$loopConfig.snapshots.enabled = $false
+$global:ecLoopToolCalls = 0
+try {
+    function global:Invoke-ECChat {
+        param([array]$Messages, [object]$Config, $OnToken)
+        $text = "<ec-action>`n{`"name`":`"git_status`",`"arguments`":{}}`n</ec-action>"
+        return [pscustomobject]@{ Text = $text }
+    }
+    function global:Invoke-ECTool {
+        param([string]$Name, [hashtable]$Arguments = @{}, [object]$Config = $null)
+        $global:ecLoopToolCalls++
+        return 'estado simulado'
+    }
+    $loopMessages = New-Object System.Collections.ArrayList
+    [void]$loopMessages.Add((New-ECMessage 'user' 'hola'))
+    [void](Invoke-ECAgentTurn -Messages $loopMessages -AgentName 'code' -Config $loopConfig -Quiet)
+    $loopResultText = (($loopMessages | ForEach-Object { [string]$_.content }) -join "`n")
+    Assert-True ($global:ecLoopToolCalls -eq 1) 'El turno con bucle ejecuta la accion repetida una sola vez'
+    Assert-Contains $loopResultText 'BUCLE DETECTADO' 'El turno con bucle se corta al repetir la misma accion'
+}
+finally {
+    # Se recargan los modulos stubbeados: restaurar solo el ScriptBlock dejaria
+    # las funciones sin su estado de modulo interno y romperia tests posteriores.
+    Import-Module (Join-Path $root 'src/EC.Provider.psm1') -Force -Global -DisableNameChecking
+    Import-Module (Join-Path $root 'src/EC.Tools.psm1') -Force -Global -DisableNameChecking
+    Remove-Variable -Name ecLoopToolCalls -Scope Global -ErrorAction SilentlyContinue
+}
 Assert-Contains $replPromptSource '[CONOCIMIENTO]' 'El REPL muestra la atribucion del conocimiento recuperado'
 Assert-Contains $replPromptSource "'knowledge' {" 'El REPL acepta el comando /knowledge'
 Assert-Contains $replPromptSource 'Get-ECKnowledgeContext' 'El REPL inyecta contexto local de forma acotada'
