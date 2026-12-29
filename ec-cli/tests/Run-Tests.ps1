@@ -949,6 +949,10 @@ $agentsJson = Get-Content -LiteralPath (Join-Path $root 'config/agents.json') -R
 Assert-Contains $agentsJson 'Responde siempre en espanol' 'El agente code tiene la regla de idioma en su definicion'
 $replPromptSource = Get-Content (Join-Path $root 'src/EC.REPL.psm1') -Raw -Encoding UTF8
 Assert-Contains $replPromptSource 'CANCELADO POR EL USUARIO. No repitas' 'El REPL corta el bucle ante una accion cancelada'
+Assert-Contains $replPromptSource 'BUCLE DETECTADO' 'El REPL corta el turno cuando el modelo repite la misma accion'
+Assert-Contains $replPromptSource '$actionLoopCounts' 'El REPL cuenta las acciones repetidas del turno'
+Assert-Contains $codePrompt 'Nunca repitas la misma accion' 'El prompt veta repetir la misma accion en un turno'
+Assert-Contains $codePrompt 'Los saludos y mensajes simples' 'El prompt indica responder saludos con texto y sin herramientas'
 Assert-Contains $replPromptSource '[CONOCIMIENTO]' 'El REPL muestra la atribucion del conocimiento recuperado'
 Assert-Contains $replPromptSource "'knowledge' {" 'El REPL acepta el comando /knowledge'
 Assert-Contains $replPromptSource 'Get-ECKnowledgeContext' 'El REPL inyecta contexto local de forma acotada'

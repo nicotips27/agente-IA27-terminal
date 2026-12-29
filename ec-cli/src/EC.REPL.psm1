@@ -160,6 +160,9 @@ function Invoke-ECAgentTurn {
     [void](Invoke-ECAutoCompaction -Messages $Messages -Config $Config)
     $lastAnswer = ''
     $snapshotTurn = $null
+    # Contador de acciones repetidas del turno: los modelos pequenos entran en
+    # bucles (ej.: navegador abrir/cerrar una y otra vez) y quemarian las rondas.
+    $actionLoopCounts = @{}
 
     $knowledgeMessageIndex = -1
     if ($Query) {
@@ -236,6 +239,19 @@ function Invoke-ECAgentTurn {
                     continue
                 }
                 $arguments = ConvertTo-ECHashtable $action.arguments
+
+                # Deteccion de bucle: si la misma accion con los mismos argumentos
+                # se repite dentro del mismo turno, se corta antes de gastar rondas.
+                $actionSignature = $action.name + '|' + ($arguments | ConvertTo-Json -Compress -Depth 5)
+                if (-not $actionLoopCounts.ContainsKey($actionSignature)) { $actionLoopCounts[$actionSignature] = 0 }
+                $actionLoopCounts[$actionSignature]++
+                if ($actionLoopCounts[$actionSignature] -ge 2) {
+                    if (-not $Quiet) { Write-ECColor ("  [BUCLE] La accion '{0}' se repite en este turno: se corto la generacion." -f $action.name) $Config.theme.warning }
+                    [void]$Messages.Add((New-ECMessage 'user' (
+                        "<ec-tool-result name=`"{0}`">BUCLE DETECTADO: ya ejecutaste dos veces esta misma accion con los mismos argumentos en este turno. NO la repitas ni la reintentes. Responde ahora SOLO con texto en espanol: explica brevemente que hiciste y que falta.</ec-tool-result>" -f $action.name)))
+                    return $lastAnswer
+                }
+
                 if (-not $Quiet) { Write-ECColor ("  > herramienta: {0}" -f $action.name) $Config.theme.primary }
                 $result = Invoke-ECTool -Name $action.name -Arguments $arguments -Config $Config
                 $preview = [string]$result

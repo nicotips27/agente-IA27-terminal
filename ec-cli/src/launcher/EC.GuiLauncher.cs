@@ -22,8 +22,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("Consola grafica local de codigo y seguridad - Estalingrado Corp")]
 [assembly: System.Reflection.AssemblyCompany("Estalingrado Corp")]
 [assembly: System.Reflection.AssemblyProduct("EC CLI")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.3.0.0")]
-[assembly: System.Reflection.AssemblyVersion("0.3.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.3.1.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.1.0")]
 
 namespace Estalingrado.EcCli
 {

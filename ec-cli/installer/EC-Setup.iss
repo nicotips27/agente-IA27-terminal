@@ -5,7 +5,7 @@
 ;   {autopf}\EC CLI\ec-cli\   <- aplicacion
 
 #define MyAppName "EC CLI"
-#define MyAppVersion "0.3.0"
+#define MyAppVersion "0.3.1"
 #define MyAppPublisher "Estalingrado Corp"
 #define MyAppExeName "EC.GUI.exe"
 
